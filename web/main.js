@@ -5,6 +5,7 @@ import { initCinema } from './cinema-ui.js';
 import { UIOverlay } from './ui-overlay.js';
 import { AudioEngine } from './audio-engine.js';
 import { KnobPanel } from './knob-panel.js';
+import { LightScan } from './scan.js';
 
 let waveEngine;
 let cinema;
@@ -25,9 +26,61 @@ let scenes = [null, null, null, null];
 let opticsElements = [];
 let currentPreset = 'single-slit';
 
-// ─── Note frequency helper ───
-// MIDI note number to Hz
-const NOTE_TO_HZ = (note) => 440 * Math.pow(2, (note - 69) / 12);
+// ─── Light and sound ───
+// The lamp stays on. Keys open the sound of the light that is on the detector now, so they speak at once.
+// Space sends a brighter wavefront through the optics; it is heard when it lands.
+const LAMP = 0.02, FLASH = 2.5;
+const scan = new LightScan();
+let lamp = true;           // START / STOP
+let flash = false;         // Space or PULSE is sending a wavefront
+let flying = 0;            // detector time until which a wavefront may still be landing
+let firstLight = false;    // has any light reached the detector yet?
+let lastScan = -Infinity, lastSens = 0;
+const heldKeys = new Set();
+
+function setLamp() {
+  waveEngine.continuousSource = lamp || flash;
+  waveEngine.sourceAmplitude = flash ? LAMP * FLASH : LAMP;
+  if (uiOverlay) uiOverlay.sourceActive = lamp;
+}
+// Seconds for light to cross from the source to the detector.
+function travelTime() {
+  return (waveEngine.detectorX - waveEngine.sourceX) * waveEngine.width / (720 * Math.sqrt(0.24 * Math.max(0.05, waveEngine.speedMultiplier)));
+}
+function setFlash(on) {
+  if (on && !flash && audioEngine) audioEngine.setWaveNote(audioEngine.lastNote);
+  flash = on;
+  flying = scan.clock + travelTime() * 1.3 + 1.5;
+  setLamp();
+}
+// Change the wavelength without a jump in the wave that is already leaving the source.
+function setSourceFreq(val) {
+  if (val === waveEngine.sourceFreq) return;
+  waveEngine.simTime *= waveEngine.sourceFreq / val;
+  waveEngine.sourceFreq = val;
+}
+
+function scanLight(now) {
+  if (now - lastScan < 45) return;
+  lastScan = now;
+  scan.read(waveEngine);
+  if (!firstLight && scan.ready) firstLight = true;
+  if (!audioEngine?.running || !scan.ready) return;
+  const sens = waveEngine.detectorSensitivity;
+  if (scan.changed || sens !== lastSens) { lastSens = sens; audioEngine.setTables(scan.tables(sens)); }
+
+  // How much light is there? Compared with the steady lamp, on a scale of amplitude.
+  const lit = scan.lit, inFlight = flash || scan.clock < flying;
+  if (flash) flying = Math.max(flying, scan.clock + travelTime() * 1.3 + 1.5);
+  if (lamp && !inFlight && scan.waiting <= 0 && lit > 0) scan.ref += (lit - scan.ref) * (scan.ref ? 0.12 : 1);
+  const ratio = scan.ref > 0 ? Math.sqrt(lit / scan.ref) : 0;
+  const present = scan.waiting > 0 ? 1 : Math.min(1, lit / 1e-8);
+  audioEngine.setLight(lamp ? present : Math.min(1, ratio) * present);
+  const t = Math.max(0, Math.min(1, (ratio - 1.15) / 0.75));
+  audioEngine.setWave(inFlight && scan.waiting <= 0 ? t * t * (3 - 2 * t) : 0);
+}
+
+// ─── Notes ───
 
 // Pentatonic note rows for QWERTY (Feature 2)
 // C pentatonic: C D E G A (MIDI offsets 0 2 4 7 9)
@@ -39,7 +92,7 @@ function buildPentaRow(octaveStart) {
   const notes = [];
   for (let rep = 0; rep < 2; rep++) {
     for (let i = 0; i < 5; i++) {
-      notes.push(NOTE_TO_HZ(12 * (octaveStart + rep) + PENTA_OFFSETS[i] + 12)); // +12 = MIDI C0 is 12
+      notes.push(12 * (octaveStart + rep) + PENTA_OFFSETS[i] + 12); // +12 = MIDI C0 is 12
     }
   }
   return notes;
@@ -172,27 +225,28 @@ async function init() {
   const knobCanvas = document.getElementById('knob-canvas');
   knobPanel = new KnobPanel(knobCanvas, {
     onSpeed: (val) => { waveEngine.speedMultiplier = val; },
-    onFreq: (val) => { waveEngine.sourceFreq = val; },
+    onFreq: (val) => { setSourceFreq(val); },
     onSlit: (val) => {
       if (currentPreset === 'draw') return; // brush size — live-read in paintDot, no rebuild
       const w = knobPanel.knobs.find(k => k.id === 'slitW')?.value || 0.012;
       if (currentPreset === 'double-slit') rebuildDoubleSlit(val, w);
       else if (currentPreset === 'single-slit') rebuildSingleSlit(val);
       else if (currentPreset === 'lens') rebuildLens(val);
+      else if (currentPreset === 'corner') rebuildCorner(val);
+      else if (currentPreset === 'mach-zehnder') rebuildMachZehnder(val);
       buildSpeedMap();
     },
     onSlitWidth: (val) => {
-      if (currentPreset === 'draw') return; // rebuild would clobber drawSpeedMap
+      if (currentPreset !== 'double-slit') return; // the knob is dimmed everywhere else
       const gap = knobPanel.knobs.find(k => k.id === 'slit')?.value || 0.07;
-      if (currentPreset === 'double-slit') rebuildDoubleSlit(gap, val);
-      else if (currentPreset === 'single-slit') rebuildSingleSlit(val);
+      rebuildDoubleSlit(gap, val);
       buildSpeedMap();
     },
     onVolume: (val) => { if (audioEngine) audioEngine.setVolume(val); },
     onSensitivity: (val) => { waveEngine.detectorSensitivity = val; },
     onFilter: (val) => { if (audioEngine) audioEngine.setFilterCutoff(val); },
     onDryWet: (val) => { if (audioEngine) audioEngine.setDryWet(val); },
-    onRelease: (val) => { waveEngine.envelopeRelease = val; },
+    onRelease: (val) => { waveEngine.envelopeRelease = val; if (audioEngine) audioEngine.setRelease(val); },
   });
 
   uiOverlay = new UIOverlay(uiCanvas, {
@@ -204,14 +258,14 @@ async function init() {
       document.getElementById('knob-canvas').style.display = 'block';
       running = true;
       lastTime = performance.now();
-      waveEngine.reset();
-      applyPreset(currentPreset);
-      // Start with source off — user initiates via START or PULSE
-      waveEngine.continuousSource = false;
-      uiOverlay.sourceActive = false;
+      // The light from the title screen carries on, so there is something to play straight away.
+      lamp = true;
+      setLamp();
       // Start audio engine (requires user gesture)
-      audioEngine = new AudioEngine();
-      await audioEngine.start();
+      const engine = new AudioEngine();
+      await engine.start();
+      audioEngine = engine;
+      syncKnobs();
       initMIDI();
       requestAnimationFrame(loop);
     },
@@ -222,12 +276,13 @@ async function init() {
       if (uiOverlay) uiOverlay.eraserMode = false;
       waveEngine.reset();
       applyPreset(id);
+      scan.expect(travelTime() * 2.5);
     },
     onSpeed: (val) => {
       waveEngine.speedMultiplier = val;
     },
     onFreq: (val) => {
-      waveEngine.sourceFreq = val;
+      setSourceFreq(val);
     },
     onSlit: (val) => {
       if (currentPreset === 'double-slit') rebuildDoubleSlit(val);
@@ -255,12 +310,15 @@ async function init() {
     },
     onRelease: (val) => {
       waveEngine.envelopeRelease = val;
+      if (audioEngine) audioEngine.setRelease(val);
     },
     onStopStart: (sourceActive) => {
-      waveEngine.continuousSource = sourceActive;
+      lamp = sourceActive;
+      setLamp();
     },
     onPlayPause: (simRunning) => {
       simPaused = !simRunning;
+      if (audioEngine) audioEngine.setPaused(simPaused);
     },
     onFreeze: (frozen) => {
       simFrozen = frozen;
@@ -272,6 +330,7 @@ async function init() {
       const savedDraw = drawSpeedMap; // preserve drawing in draw mode
       waveEngine.reset();
       applyPreset(currentPreset);
+      scan.expect(travelTime() * 2.5);
       // Restore drawing if in draw mode
       if (currentPreset === 'draw' && savedDraw) {
         drawSpeedMap = savedDraw;
@@ -279,9 +338,11 @@ async function init() {
       }
       // Restore knob settings
       waveEngine.speedMultiplier = speed;
-      waveEngine.sourceFreq = freq;
+      setSourceFreq(freq);
       uiOverlay.speed = speed;
       uiOverlay.freq = freq;
+      knobPanel.setKnobValue('speed', speed);
+      knobPanel.setKnobValue('freq', freq);
     },
     onClearDraw: () => {
       clearDrawing();
@@ -291,14 +352,9 @@ async function init() {
       if (uiOverlay) uiOverlay.eraserMode = eraserMode;
     },
     onPulse: () => {
-      // Fire source for ~10ms then stop (Feature 6: Pulse uses 0.02)
-      waveEngine.sourceAmplitude = 0.02;
-      waveEngine.continuousSource = true;
-      uiOverlay.sourceActive = true;
-      setTimeout(() => {
-        waveEngine.continuousSource = false;
-        uiOverlay.sourceActive = false;
-      }, 10);
+      // One short wavefront, heard when it lands
+      setFlash(true);
+      setTimeout(() => setFlash(false), 150);
     },
     onScale: (on) => {
       if (audioEngine) audioEngine.setScaleMode(on);
@@ -341,6 +397,7 @@ async function init() {
       uiOverlay.activePreset = scene.preset;
       waveEngine.reset();
       applyPreset(scene.preset);
+      scan.expect(travelTime() * 2.5);
       // Restore all knob values
       if (knobPanel && scene.knobs) {
         for (const [id, val] of Object.entries(scene.knobs)) {
@@ -373,8 +430,7 @@ async function init() {
   // so the slit the user sees on load matches what they get after clicking START.
   bgPreview = true;
   applyPreset('single-slit');
-  waveEngine.continuousSource = true;
-  waveEngine.sourceAmplitude = 0.015; // slightly quieter than normal
+  setLamp();
   lastTime = performance.now();
   requestAnimationFrame(bgPreviewLoop);
 
@@ -387,7 +443,18 @@ function bgPreviewLoop(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
   waveEngine.step(dt);
+  hurryFirstLight(dt);
+  scanLight(now);
   requestAnimationFrame(bgPreviewLoop);
+}
+
+// Until light first reaches the detector there is nothing to play. Run the simulation ahead while the
+// computer keeps up, so that takes about a second instead of the four or more it takes in real time.
+let hurry = 1;
+function hurryFirstLight(dt) {
+  if (firstLight) return;
+  hurry = dt > 0.03 ? Math.max(0, hurry - 1) : Math.min(5, hurry + 0.5);
+  for (let i = 0; i < Math.floor(hurry); i++) waveEngine.step(0.05);
 }
 
 function uiLoop(now) {
@@ -406,9 +473,10 @@ function applyPreset(name) {
   cinema?.allow(name !== 'draw');
 
   waveEngine.sourceX = preset.sourceX;
-  waveEngine.sourceFreq = preset.freq;
+  setSourceFreq(preset.freq);
   waveEngine.sourceType = preset.sourceType || 'plane';
-  waveEngine.continuousSource = true;
+  lamp = true;
+  setLamp();
 
   opticsElements = preset.elements();
   drawSpeedMap = null; // clear any freehand drawing
@@ -442,6 +510,7 @@ function applyPreset(name) {
   }
   if (preset.sens !== undefined && uiOverlay) {
     uiOverlay.sensitivity = preset.sens;
+    waveEngine.detectorSensitivity = preset.sens;
   }
 
   // Sync knob values
@@ -457,7 +526,8 @@ function applyPreset(name) {
       slitKnob.step = sc.step;
       slitKnob.value = sc.value;
     }
-    // Reset width knob for double-slit
+    // Width belongs to the double slit; dim it where it has nothing to act on
+    knobPanel.setDisabled('slitW', name !== 'double-slit');
     if (name === 'double-slit') {
       knobPanel.setKnobValue('slitW', preset.slitWidth || 0.012);
     }
@@ -480,6 +550,24 @@ function rebuildSingleSlit(width) {
     { type: 'wall', x: wallX, y: 0, w: wallThick, h: 0.5 - width / 2 },
     { type: 'wall', x: wallX, y: 0.5 + width / 2, w: wallThick, h: 0.5 - width / 2 },
   ];
+}
+
+// Diffraction: one wall from below; a wider aperture is a shorter wall
+function rebuildCorner(aperture) {
+  opticsElements = [{ type: 'wall', x: 0.15, y: 0, w: 0.006, h: 0.48 - aperture }];
+}
+
+// Mach-Zehnder: the path difference is a glass plate across the upper arm, as thick as the knob says
+function rebuildMachZehnder(delta) {
+  opticsElements = PRESETS['mach-zehnder'].elements();
+  if (delta > 0) opticsElements.push({ type: 'beamsplitter', cx: 0.32, cy: 0.35, angle: Math.PI / 2, length: 0.16, thickness: delta, ior: 0.5 });
+}
+
+// Tell the engines what every knob is showing
+function syncKnobs() {
+  for (const id of ['speed', 'freq', 'volume', 'sens', 'filter', 'reverb', 'release']) {
+    knobPanel._fireCallback(id, knobPanel.knobs.find(k => k.id === id).value);
+  }
 }
 
 function rebuildLens(ior) {
@@ -567,8 +655,6 @@ function buildSpeedMap() {
   waveEngine.updateSpeedMap(data);
 }
 
-let frameCount = 0;
-
 function loop(now) {
   if (!running) return;
 
@@ -579,24 +665,11 @@ function loop(now) {
     // Step simulation (unless frozen)
     if (!simFrozen) {
       waveEngine.step(dt);
+      hurryFirstLight(dt);
     }
-    
-    // Read 3 columns for stereo: two planes just before the detector, and the detector
-    frameCount++;
-    if (frameCount % 3 === 0) {
-      try {
-        const detC = waveEngine.readDetectorColumnAt(waveEngine.detectorX);
-        uiOverlay.detectorData = detC.accum;
-        uiOverlay.detectorInstant = detC.instant;
-        if (audioEngine) {
-          const detL = waveEngine.readDetectorColumnAt(waveEngine.tapL);
-          const detR = waveEngine.readDetectorColumnAt(waveEngine.tapR);
-          audioEngine.updateDetectorVoice(0, detL.instant); // left
-          audioEngine.updateDetectorVoice(1, detC.instant); // center
-          audioEngine.updateDetectorVoice(2, detR.instant); // right
-        }
-      } catch (e) { /* ignore readPixels failures */ }
-    }
+    scanLight(now);
+    const seen = scan.cols[1]?.last;
+    if (seen) { uiOverlay.detectorData = seen.accum; uiOverlay.detectorInstant = seen.instant; }
   }
   
   uiOverlay.draw(now);
@@ -617,8 +690,9 @@ function clearDrawing() {
   opticsElements = [];
   buildSpeedMap();
   waveEngine.reset();
-  waveEngine.continuousSource = true;
-  if (uiOverlay) uiOverlay.sourceActive = true;
+  lamp = true;
+  setLamp();
+  scan.expect(travelTime() * 2.5);
 }
 
 function initDrawMode() {
@@ -636,7 +710,7 @@ function initDrawMode() {
       drawSpeedMap = new Float32Array(waveEngine.width * waveEngine.height);
       drawSpeedMap.fill(1.0);
     }
-    const brushKnob = knobPanel.knobs.find(k => k.id === 'slitW');
+    const brushKnob = knobPanel.knobs.find(k => k.id === 'slit'); // labelled Brush in this preset
     const brushSize = brushKnob ? brushKnob.value : 0.006;
     const w = waveEngine.width;
     const h = waveEngine.height;
@@ -732,39 +806,25 @@ function initMIDI() {
   });
 }
 
+let pedal = false;
+const pedalled = new Set(); // notes let go while the sustain pedal is down
+
 function onMIDIMessage(event) {
   if (!running) return;
   const [status, data1, data2] = event.data;
   const type = status & 0xF0;
   
   if (type === 0x90 && data2 > 0) {
-    // Note-on: fire pulse
-    // Velocity → amplitude: exponential curve, 25:1 dynamic range
-    // Soft touch = almost nothing, hard hit = violent
-    const vel = data2 / 127;
-    const amp = 0.002 + Math.pow(vel, 3) * 0.048; // range: 0.002 – 0.05
-    waveEngine.sourceAmplitude = amp;
-    // Convert MIDI note to wave simulation frequency
-    // Map MIDI notes 48-96 (C3-C7) to sourceFreq 15-100
-    const noteHz = NOTE_TO_HZ(data1);
-    // Map to a useful simulation freq range (15-100)
-    const simFreq = Math.max(15, Math.min(100, 15 + (data1 - 21) * (85 / 87)));
-    waveEngine.sourceFreq = simFreq;
-    if (knobPanel) knobPanel.setKnobValue('freq', simFreq);
-    // Fire 10ms pulse
-    waveEngine.continuousSource = true;
-    if (uiOverlay) uiOverlay.sourceActive = true;
-    setTimeout(() => {
-      waveEngine.continuousSource = false;
-      waveEngine.sourceAmplitude = 0.02; // reset
-      if (uiOverlay) uiOverlay.sourceActive = false;
-    }, 10);
+    pedalled.delete(data1);
+    audioEngine?.noteOn(data1, data1, data2);
+  } else if (type === 0x80 || type === 0x90) {
+    if (pedal) pedalled.add(data1); else audioEngine?.noteOff(data1);
   } else if (type === 0xB0) {
     // CC messages
     if (data1 === 1) {
       // CC1 (Mod Wheel) → Freq knob
       const freqVal = 15 + (data2 / 127) * 85;
-      waveEngine.sourceFreq = freqVal;
+      setSourceFreq(freqVal);
       if (knobPanel) knobPanel.setKnobValue('freq', freqVal);
       if (uiOverlay) uiOverlay.freq = freqVal;
     } else if (data1 === 74) {
@@ -772,6 +832,12 @@ function onMIDIMessage(event) {
       const filterVal = 200 + (data2 / 127) * 11800;
       if (audioEngine) audioEngine.setFilterCutoff(filterVal);
       if (knobPanel) knobPanel.setKnobValue('filter', filterVal);
+    } else if (data1 === 64) {
+      // Sustain pedal
+      pedal = data2 >= 64;
+      if (!pedal) { for (const n of pedalled) audioEngine?.noteOff(n); pedalled.clear(); }
+    } else if (data1 === 120 || data1 === 123) {
+      audioEngine?.allOff();
     }
   }
 }
@@ -789,49 +855,35 @@ window.addEventListener('resize', () => {
   setTimeout(() => { if (waveEngine) buildSpeedMap(); }, 100);
 });
 
-// Spacebar gate: hold to emit, release to fade
+// Space: hold to send a bright wavefront. It crosses the optics and sounds when it lands, on the last note played.
+// Letters: notes, for as long as they are held. The two never interrupt each other.
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !e.repeat && running) {
+  if (!running || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space') {
     e.preventDefault();
-    waveEngine.sourceAmplitude = 0.02; // Feature 6: spacebar always uses 0.02
-    waveEngine.continuousSource = true;
-    waveEngine._releasing = false;
-    if (uiOverlay) uiOverlay.sourceActive = true;
+    if (!e.repeat) setFlash(true);
     return;
   }
-  
-  // Feature 2: QWERTY keyboard as note input
-  if (!running || e.repeat) return;
-  const freq = QWERTY_MAP[e.code];
-  if (freq !== undefined) {
-    e.preventDefault();
-    // Map Hz to simulation frequency: sourceFreq is in simulation units (15-100)
-    // Use the note's Hz to pick a simulation freq in the same proportional range
-    // Notes span C3(130Hz) to A6(1760Hz); map log to 15-100
-    const logMin = Math.log2(130);
-    const logMax = Math.log2(1760);
-    const logFreq = Math.log2(Math.max(1, freq));
-    const t = Math.max(0, Math.min(1, (logFreq - logMin) / (logMax - logMin)));
-    const simFreq = Math.round(15 + t * 85);
-    waveEngine.sourceFreq = simFreq;
-    if (knobPanel) knobPanel.setKnobValue('freq', simFreq);
-    if (uiOverlay) uiOverlay.freq = simFreq;
-    // Feature 6: QWERTY always uses 0.02
-    waveEngine.sourceAmplitude = 0.02;
-    // Fire 10ms pulse
-    waveEngine.continuousSource = true;
-    if (uiOverlay) uiOverlay.sourceActive = true;
-    setTimeout(() => {
-      waveEngine.continuousSource = false;
-      if (uiOverlay) uiOverlay.sourceActive = false;
-    }, 10);
-  }
+  const note = QWERTY_MAP[e.code];
+  if (note === undefined) return;
+  e.preventDefault();
+  if (e.repeat || heldKeys.has(e.code)) return;
+  heldKeys.add(e.code);
+  audioEngine?.noteOn(e.code, note);
 });
 
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' && running) {
     e.preventDefault();
-    waveEngine.continuousSource = false;
-    if (uiOverlay) uiOverlay.sourceActive = false;
+    setFlash(false);
+  } else if (heldKeys.delete(e.code)) {
+    audioEngine?.noteOff(e.code);
   }
+});
+
+// Keys released in another window never report back
+window.addEventListener('blur', () => {
+  for (const code of heldKeys) audioEngine?.noteOff(code);
+  heldKeys.clear();
+  if (flash) setFlash(false);
 });

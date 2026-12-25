@@ -131,6 +131,7 @@ export class KnobPanel {
         return;
       }
       let idx = this._hitKnob(x, y, this.knobPositions);
+      if (idx >= 0 && this.knobs[idx].disabled) return;
       if (idx >= 0) {
         this.draggingKnob = { type: 'main', idx };
         this.dragStartY = y;
@@ -205,6 +206,7 @@ export class KnobPanel {
   }
 
   _fireCallback(id, val) {
+    if (this.knobs.find(k => k.id === id)?.disabled) return;
     const cb = this.callbacks;
     if (id === 'speed')    cb.onSpeed?.(val);
     if (id === 'freq')     cb.onFreq?.(val);
@@ -215,6 +217,12 @@ export class KnobPanel {
     if (id === 'filter')   cb.onFilter?.(val);
     if (id === 'reverb')   cb.onDryWet?.(val);
     if (id === 'release')  cb.onRelease?.(val);
+  }
+
+  // A dimmed knob has nothing to act on in the current preset
+  setDisabled(id, off) {
+    const knob = this.knobs.find(k => k.id === id);
+    if (knob) knob.disabled = off;
   }
 
   setKnobValue(id, val) {
@@ -232,6 +240,7 @@ export class KnobPanel {
     this.lfoModValues.fill(null);
     this.lfoModColors.fill(null);
 
+    const total = new Map(); // two LFOs on one knob add up
     for (let li = 0; li < this.lfos.length; li++) {
       const lfo = this.lfos[li];
       if (lfo.rate <= 0 || lfo.depth <= 0) continue;
@@ -243,16 +252,19 @@ export class KnobPanel {
       if (!targetKnob) continue;
 
       const range = targetKnob.max - targetKnob.min;
-      const modAmount = mod * lfo.depth * range;
+      const modAmount = mod * lfo.depth * range + (total.get(lfo.targetIdx) ?? 0);
+      total.set(lfo.targetIdx, modAmount);
       const modVal = Math.max(targetKnob.min, Math.min(targetKnob.max, targetKnob.value + modAmount));
       
       // Store modulated value and color for visual feedback
       this.lfoModValues[lfo.targetIdx] = modVal;
       this.lfoModColors[lfo.targetIdx] = LFO_COLORS[li];
       
-      // Fire callback with modulated value (doesn't change the knob's base value)
-      this._fireCallback(targetKnob.id, modVal);
     }
+    // Send the modulated values (the knobs keep theirs), and hand back any knob an LFO has just let go of
+    for (const i of total.keys()) this._fireCallback(this.knobs[i].id, this.lfoModValues[i]);
+    for (const i of this._swept ?? []) if (!total.has(i)) this._fireCallback(this.knobs[i].id, this.knobs[i].value);
+    this._swept = new Set(total.keys());
   }
 
   draw() {
@@ -276,7 +288,9 @@ export class KnobPanel {
       const modVal = this.lfoModValues[i];
       const modColor = this.lfoModColors[i];
       
-      this._drawKnob(ctx, pos.x, pos.y, pos.r, knob.value, knob.min, knob.max, knob.label, knob.format(knob.value), active || dragging, modColor, modVal);
+      ctx.globalAlpha = knob.disabled ? 0.25 : 1;
+      this._drawKnob(ctx, pos.x, pos.y, pos.r, knob.value, knob.min, knob.max, knob.label, knob.format(knob.value), !knob.disabled && (active || dragging), modColor, modVal);
+      ctx.globalAlpha = 1;
     }
 
     // LFO toggle button
