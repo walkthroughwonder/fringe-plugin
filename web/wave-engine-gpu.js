@@ -18,6 +18,8 @@ class GPUWaveEngine {
       if (core.setSize(...screen.size)) { columns.clear(); if (core.onResize) core.onResize(); }
       v.frame(gpu, frame => { core.advance(frame, dt); core.draw(frame, screen); });
     };
+    // Run the light ahead without drawing it. Resolves when the GPU has caught up.
+    core.skip = dt => { v.frame(gpu, frame => core.advance(frame, dt)); return gpu.gpu.queue.onSubmittedWorkDone(); };
     // Same call as the WebGL engine, but it never waits for the GPU: it returns the
     // newest column that has arrived and asks for the next one.
     core.readDetectorColumnAt = uvX => {

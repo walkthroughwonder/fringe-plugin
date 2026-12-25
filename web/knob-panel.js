@@ -155,7 +155,7 @@ export class KnobPanel {
           const dy = this.dragStartY - y;
           const range = knob.max - knob.min;
           let newVal = this.dragStartVal + dy * (range / 120);
-          newVal = Math.round(newVal / knob.step) * knob.step;
+          newVal = +(Math.round(newVal / knob.step) * knob.step).toFixed(6); // the same position is always the same value
           newVal = Math.max(knob.min, Math.min(knob.max, newVal));
           knob.value = newVal;
           this._fireCallback(knob.id, newVal);

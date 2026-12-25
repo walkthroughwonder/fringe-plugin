@@ -32,7 +32,9 @@ let currentPreset = 'single-slit';
 const LAMP = 0.02, FLASH = 2.5;
 const scan = new LightScan();
 let lamp = true;           // START / STOP
+let lampOff = 0;           // detector time at which the lamp was switched off
 let flash = false;         // Space or PULSE is sending a wavefront
+let landing = 0;           // detector time before which the wavefront cannot have crossed yet
 let flying = 0;            // detector time until which a wavefront may still be landing
 let firstLight = false;    // has any light reached the detector yet?
 let lastScan = -Infinity, lastSens = 0;
@@ -48,7 +50,10 @@ function travelTime() {
   return (waveEngine.detectorX - waveEngine.sourceX) * waveEngine.width / (720 * Math.sqrt(0.24 * Math.max(0.05, waveEngine.speedMultiplier)));
 }
 function setFlash(on) {
-  if (on && !flash && audioEngine) audioEngine.setWaveNote(audioEngine.lastNote);
+  if (on && !flash) {
+    if (scan.clock >= flying) landing = scan.clock + travelTime() * 0.95;
+    audioEngine?.setWaveNote(audioEngine.lastNote);
+  }
   flash = on;
   flying = scan.clock + travelTime() * 1.3 + 1.5;
   setLamp();
@@ -75,9 +80,13 @@ function scanLight(now) {
   if (lamp && !inFlight && scan.waiting <= 0 && lit > 0) scan.ref += (lit - scan.ref) * (scan.ref ? 0.12 : 1);
   const ratio = scan.ref > 0 ? Math.sqrt(lit / scan.ref) : 0;
   const present = scan.waiting > 0 ? 1 : Math.min(1, lit / 1e-8);
-  audioEngine.setLight(lamp ? present : Math.min(1, ratio) * present);
   const t = Math.max(0, Math.min(1, (ratio - 1.15) / 0.75));
-  audioEngine.setWave(inFlight && scan.waiting <= 0 ? t * t * (3 - 2 * t) : 0);
+  const wave = inFlight && scan.clock >= landing && scan.waiting <= 0 ? t * t * (3 - 2 * t) : 0;
+  // With the lamp off, the sound goes when the last of its light has crossed (stray light rings on for much longer),
+  // and a wavefront lights things up again while it passes.
+  const last = lamp ? 1 : Math.max(0, Math.min(1, 1 - (scan.clock - lampOff - travelTime()) / 1.2));
+  audioEngine.setLight(Math.max(last ** 2, wave) * present);
+  audioEngine.setWave(wave);
 }
 
 // ─── Notes ───
@@ -157,7 +166,7 @@ const PRESETS = {
     sourceX: 0.06,
     freq: 35.0,
     sourceType: 'plane',
-    slitConfig: { label: 'Curvature', min: 0.3, max: 0.65, step: 0.02, value: 0.45 },
+    slitConfig: { label: 'Curvature', min: 0.3, max: 0.65, step: 0.01, value: 0.45 },
     elements: () => [{ type: 'lens', cx: 0.20, cy: 0.5, radius: 0.12, ior: 0.45 }]
   },
   'corner': {
@@ -314,6 +323,7 @@ async function init() {
     },
     onStopStart: (sourceActive) => {
       lamp = sourceActive;
+      lampOff = scan.clock;
       setLamp();
     },
     onPlayPause: (simRunning) => {
@@ -450,11 +460,15 @@ function bgPreviewLoop(now) {
 
 // Until light first reaches the detector there is nothing to play. Run the simulation ahead while the
 // computer keeps up, so that takes about a second instead of the four or more it takes in real time.
-let hurry = 1;
+let hurry = 1, catchingUp = false;
 function hurryFirstLight(dt) {
-  if (firstLight) return;
+  if (firstLight || catchingUp) return;
   hurry = dt > 0.03 ? Math.max(0, hurry - 1) : Math.min(5, hurry + 0.5);
-  for (let i = 0; i < Math.floor(hurry); i++) waveEngine.step(0.05);
+  for (let i = 0; i < Math.floor(hurry); i++) {
+    if (!waveEngine.skip) waveEngine.step(0.05);
+    else if (i === Math.floor(hurry) - 1) { catchingUp = true; waveEngine.skip(0.05).finally(() => { catchingUp = false; }); }
+    else waveEngine.skip(0.05);
+  }
 }
 
 function uiLoop(now) {
