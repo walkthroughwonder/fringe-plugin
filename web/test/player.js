@@ -8,6 +8,7 @@
   window.cancelAnimationFrame = () => {};
   window.setTimeout = (f, ms = 0, ...a) => { timers.set(id, { at: now + ms, f: () => f(...a) }); return id++; };
   window.clearTimeout = i => timers.delete(i);
+  for (const f of ['fill', 'stroke', 'fillText', 'strokeText', 'fillRect', 'clearRect', 'drawImage']) CanvasRenderingContext2D.prototype[f] = () => {}; // no need to paint
   const inputs = new Map([['test', { onmidimessage: null }]]);
   navigator.requestMIDIAccess = async () => ({ inputs, onstatechange: null });
   let off;
@@ -31,13 +32,14 @@
     // Drag a knob to a value, as a hand would.
     knob: e => {
       const k = __f.k, i = k.knobs.findIndex(n => n.id === e.knob), p = k.knobPositions[i], n = k.knobs[i], c = document.getElementById('knob-canvas');
-      mouse(c, 'mousedown', p.x, p.y); mouse(c, 'mousemove', p.x, p.y - (e.to - n.value) * 120 / (n.max - n.min)); mouse(c, 'mouseup', p.x, p.y);
+      const y = Math.round(p.y), d = Math.round((e.to - n.value) * 120 / (n.max - n.min)); // the mouse moves in whole pixels
+      mouse(c, 'mousedown', p.x, y); for (const j of [0, 1, -1, 2, -2, 3, -3]) { mouse(c, 'mousemove', p.x, y - d - j); if (Math.abs(n.value - e.to) < 1e-6) break; } mouse(c, 'mouseup', p.x, y);
     },
     // Nudge a knob away and back to the value it shows: afterwards sound and display must agree.
     touch: e => { for (const id of e.touch) { const n = __f.k.knobs.find(n => n.id === id), v = n.value; act.knob({ knob: id, to: v > (n.min + n.max) / 2 ? n.min : n.max }); act.knob({ knob: id, to: v }); } },
     lfo: e => Object.assign(__f.k.lfos[e.lfo], e.set),
     stroke: e => { const c = document.getElementById('ui-canvas'), w = c.clientWidth, h = c.clientHeight; e.stroke.forEach(([x, y], i) => mouse(c, i ? 'mousemove' : 'mousedown', x * w, y * h)); mouse(c, 'mouseup', 0, 0); },
-    read: e => { const sp = window.__light.speed; let sum = 0; for (let i = 0; i < sp.length; i++) sum += (1 - sp[i]) * (1 + i % 97); (window.__reads ??= {})[e.read] = JSON.parse(JSON.stringify(Object.fromEntries(__f.k.knobs.map(k => [k.id, { value: k.value, min: k.min, max: k.max, label: k.label, off: !!k.disabled }])))); Object.assign(window.__reads[e.read], { optics: sum, freqNow: window.__light.sourceFreq }); },
+    read: e => { const sp = window.__light.speed; let sum = 0; for (let i = 0; i < sp.length; i++) sum += (1 - sp[i]) * (1 + i % 97); (window.__reads ??= {})[e.read] = JSON.parse(JSON.stringify(Object.fromEntries(__f.k.knobs.map(k => [k.id, { value: k.value, min: k.min, max: k.max, label: k.label, off: !!k.disabled }])))); Object.assign(window.__reads[e.read], { optics: sum, freqNow: window.__light.sourceFreq, light: { speed: window.__light.speedMultiplier, sens: window.__light.detectorSensitivity, amp: window.__light.sourceAmplitude, simTime: window.__light.simTime, x: window.__light.sourceX } }); },
   };
   window.__play = async (events, title = 2) => {
     const { fps, sr, secs } = window.__cfg, dt = 1000 / fps;

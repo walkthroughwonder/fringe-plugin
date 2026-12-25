@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), web = path.dirname(he
 const only = process.env.ONLY?.split(',');
 
 const HOOK = `
-window.__f = { get w() { return waveEngine; }, get k() { return knobPanel; }, get a() { return audioEngine; }, get u() { return uiOverlay; } };`;
+window.__f = { get w() { return waveEngine; }, get k() { return knobPanel; }, get a() { return audioEngine; }, get u() { return uiOverlay; }, get scan() { return typeof scan === 'undefined' ? null : scan; } };`;
 const STUB = `import { TestLight } from './test/light.js';
 export async function createWaveEngine() { return window.__light = new TestLight(window.__cfg.W, window.__cfg.H); }`;
 const PRETEXT = 'export const prepare = t => t; export const layout = () => ({ height: 14 });';
@@ -58,8 +58,21 @@ TAKES.lfo = { secs: 6.2, ev: [dry(0.05), ...key('KeyA', 1, 1.7), { t: 2, x: 1, l
 // The light itself drifts, so every "does this knob change the sound?" is judged against a twin: the same performance at the same moment without the change.
 for (const n of ['launch', 'knobs', 'lfo', ...P.filter(p => p !== 'draw').map(p => 'controls-' + p)]) TAKES[n + '~'] = { ...TAKES[n], ev: TAKES[n].ev.filter(e => !e.x) };
 TAKES['lfo-freq'] = { secs: 4, ev: [{ t: 0.5, lfo: 0, set: { targetIdx: 1, rate: 3, depth: 0.6 } }, { t: 1.4, read: 'during' }, { t: 2.13, lfo: 0, set: { rate: 0 } }, { t: 3, read: 'after' }] };
+TAKES.buttons = { secs: 22, ev: [dry(0.05), ...key('KeyA', 0.5, 14.5), { t: 1.5, button: 'stopStart' }, { t: 7, button: 'stopStart' }, { t: 10, button: 'playPause' }, { t: 10.6, button: 'playPause' }, { t: 11.5, button: 'freeze' }, { t: 14.6, button: 'freeze' }, { t: 16, button: 'pulse' }] };
 TAKES.loud = { secs: 23, ev: [{ t: 0.05, knob: 'volume', to: 1 }, { t: 0.06, knob: 'filter', to: 12000 }, { t: 0.07, knob: 'reverb', to: 1 }, { t: 0.08, button: 'drone' }, ...P.flatMap((p, i) => [...(i === 1 ? [{ t: 0.1 + i * 3.8, preset: p }] : [{ t: 0.1 + i * 3.8, preset: p }]), { t: 0.2 + i * 3.8, knob: 'sens', to: 5 }, ...key('Space', 0.3 + i * 3.8, 2.8 + i * 3.8), ...[36, 48, 55, 60, 64, 67, 72, 79].flatMap(n => midi(n, 127, 1.6 + i * 3.8, 3.7 + i * 3.8))])] };
 TAKES.steady = { secs: 34, ev: [dry(0.05), ...P.flatMap((p, i) => [{ t: 0.1 + i * 5.6, preset: p }, ...(p === 'draw' ? strokes(0.3 + i * 5.6) : []), ...key('KeyA', 3.3 + i * 5.6, 5.4 + i * 5.6)])] };
+
+// LISTEN=1 (npm run listen) renders five short clips to test/out/listen instead.
+if (process.env.LISTEN) {
+  for (const n of Object.keys(TAKES)) delete TAKES[n];
+  const up = { t: 0.05, knob: 'volume', to: 0.65 }, L = (n, secs, ev) => { TAKES['listen-' + n] = { secs, W: 480, ev: [up, ...ev] }; };
+  const row = 'KeyZ KeyC KeyV KeyB KeyN KeyC KeyM KeyV KeyK KeyB KeyL KeyN KeyA KeyG KeyH KeyG KeyD KeyA'.split(' ');
+  L('1-in-tune', 9, row.flatMap((k, i) => key(k, 0.4 + i * 0.32, 0.4 + i * 0.32 + (i === row.length - 1 ? 1.2 : 0.22))));
+  L('2-velocity-and-chords', 12, [{ t: 0.1, preset: 'double-slit' }, { t: 0.2, knob: 'release', to: 1.2 }, ...[[48, 55, 64, 67], [45, 52, 60, 67], [41, 53, 57, 64], [43, 50, 59, 62]].flatMap((c, j) => c.flatMap((n, i) => midi(n, 45 + j * 24, 2.6 + j * 2 + i * 0.05, 4.3 + j * 2)))]);
+  L('3-gap-knob-on-a-held-chord', 14, [{ t: 0.1, preset: 'double-slit' }, ...[48, 55, 62, 64].flatMap(n => midi(n, 95, 2.4, 12.5)), ...Array.from({ length: 40 }, (_, i) => ({ t: 3 + i * 0.2, knob: 'slit', to: Math.round((0.105 - 0.085 * Math.sin(i / 39 * Math.PI)) / 0.005) * 0.005 }))]);
+  L('4-wavefront-and-drone', 14, [{ t: 0.3, button: 'drone' }, ...key('KeyB', 0.8, 1.6), ...key('Space', 1.8, 5.5), ...'KeyG KeyH KeyG KeyD KeyA KeyD KeyG KeyK'.split(' ').flatMap((k, i) => key(k, 3.6 + i * 0.55, 3.9 + i * 0.55)), ...key('KeyN', 8.6, 8.8), ...key('Space', 9, 9.4)]);
+  L('5-lens-with-lfos', 12, [{ t: 0.1, preset: 'lens' }, { t: 0.2, lfo: 0, set: { targetIdx: 6, rate: 0.4, depth: 0.45 } }, { t: 0.2, lfo: 1, set: { targetIdx: 5, rate: 0.9, depth: 0.4 } }, { t: 0.3, knob: 'filter', to: 5000 }, ...'KeyZ KeyB KeyA KeyG KeyH KeyG KeyA KeyB'.split(' ').flatMap((k, i) => key(k, 2.4 + i * 0.5, 3.1 + i * 0.5)), ...['KeyZ', 'KeyB', 'KeyD', 'KeyH'].flatMap(k => key(k, 6.6, 9.6))]);
+}
 
 // ── Render ───────────────────────────────────────────────────────
 const srv = await serve(), url = `http://127.0.0.1:${srv.address().port}/?play=1`, player = fs.readFileSync(path.join(here, 'player.js'), 'utf8');
@@ -68,21 +81,27 @@ const T = {}, queue = [...names]; const t00 = Date.now();
 await Promise.all(Array.from({ length: Math.min(queue.length, Math.max(1, Math.min(6, os.cpus().length))) }, async () => {
   const b = await launch();
   while (queue.length) {
-    const name = queue.shift(), k = TAKES[name], cfg = { W: 320, H: k.H ?? 525, sr: k.sr ?? 48000, fps: k.fps ?? 60, secs: k.secs };
+    const name = queue.shift(), k = TAKES[name], cfg = { W: k.W ?? 320, H: k.H ?? 525, sr: k.sr ?? 48000, fps: k.fps ?? 60, secs: k.secs };
     const p = await b.newPage({ viewport: { width: 1280, height: 800 } }); const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.addInitScript(`window.__cfg=${JSON.stringify(cfg)};` + player);
     try {
-      await p.goto(url); await p.waitForFunction(() => window.__f?.k && window.__f?.u, null, { polling: 50, timeout: 90000 });
+      await p.goto(url); let up = false; for (let i = 0; i < 600 && !up; i++) { up = await p.evaluate(() => !!(window.__f?.k && window.__f?.u && window.__f.w && document.getElementById('knob-canvas').style.display === 'none')); if (!up) await new Promise(r => setTimeout(r, 50)); } if (!up) throw new Error('page never started');
       const ev = k.ev.map(e => e.far ? { t: e.t, knob: e.knob, to: { 'double-slit': 0.05, 'single-slit': 0.07, lens: 0.64, corner: 0.14, 'mach-zehnder': 0.07 }[name.slice(9)] } : e);
       const r = await p.evaluate(e => window.__play(e), ev);
       const buf = Buffer.from(r.audio, 'base64'); fs.writeFileSync(path.join(out, name + '.f32'), buf);
-      T[name] = new Take(new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)), cfg.sr, r.log); T[name].reads = r.reads; T[name].errors = [...errs, ...r.errors];
+      T[name] = new Take(new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)), cfg.sr, r.log); T[name].reads = r.reads; if (r.reads) fs.writeFileSync(path.join(out, name + '.json'), JSON.stringify(r.reads)); T[name].errors = [...errs, ...r.errors];
     } catch (e) { T[name] = null; console.log(`! ${name}: ${e.message.split('\n')[0]} ${errs.join('; ')}`); }
     await p.close();
   }
   await b.close();
 }));
 srv.close();
+
+if (process.env.LISTEN) {
+  const { wav } = await import('./measure.js'); fs.mkdirSync(path.join(out, 'listen'), { recursive: true });
+  for (const [n, t] of Object.entries(T)) { fs.writeFileSync(path.join(out, 'listen', n.replace('listen-', '') + '.wav'), wav(t.x, t.sr)); console.log(n, 'peak', db(t.peak(0, 99)).toFixed(1), 'dBFS, level', db(t.rms(2, 9)).toFixed(1), 'dB', t.errors.join(' ')); }
+  process.exit(0);
+}
 
 // ── Judge ────────────────────────────────────────────────────────
 const res = []; let item = '';
@@ -140,6 +159,13 @@ section(7, 'Controls', ['launch', 'launch~', 'knobs', 'knobs~', 'lfo', 'lfo~', '
   { const t = T.knobs, w = T['knobs~']; KNOBS.forEach(([k], i) => { const a = at(t, i + 1); let d; const lvl = (x, y) => db(t.rms(a + x, a + y)) - db(w.rms(a + x, a + y)); if (k === 'reverb' || k === 'release') d = lvl(0.72, 0.9); else if (k === 'volume') d = lvl(0.15, 0.45); else d = twin('knobs', i + 1, k === 'filter' ? 0.45 : 0.65); check(`"${k}" is audible`, Math.abs(d) >= 3, f1(d) + ' dB'); }); }
   { let m = 0; const a = at(T.lfo, 1); for (let i = 0; i < 5; i++) m = Math.max(m, bandDiff(T.lfo.bands(a + 0.2 + i * 0.27, a + 0.45 + i * 0.27), T['lfo~'].bands(a + 0.2 + i * 0.27, a + 0.45 + i * 0.27))); check('LFOs on Filter and Sens move the sound', m >= 3, f1(m) + ' dB'); const d = twin('lfo', 2); check('  and return to the knobs when off (within 1.5 dB)', lv(T.lfo) && d < 1.5, f1(d) + ' dB');
     const r = T['lfo-freq'].reads; check('an LFO on Freq lets go of the light when off', r.during.freqNow !== r.during.freq.value && Math.abs(r.after.freqNow - r.after.freq.value) < 1e-6, `knob ${r.after.freq.value}, light ${r.after.freqNow.toFixed(1)}`); }
+});
+section('7b', 'Buttons', ['buttons'], () => {
+  const t = T.buttons, on = t.rms(1, 1.45), r = (a, b) => db(t.rms(a, b) / on);
+  check('STOP: the sound fades as the last light passes', r(1.6, 1.8) > -3 && r(6.3, 6.9) < -20, `${f1(r(1.6, 1.8))} dB at once, ${f1(r(6.3, 6.9))} dB after 5 s`); check('START: it comes back', Math.abs(r(9.4, 9.9)) < 1.5, f1(r(9.4, 9.9)) + ' dB');
+  check('PAUSE silences, PLAY returns', r(10.2, 10.55) < -40 && Math.abs(r(10.8, 11.4)) < 1.5, `${f1(r(10.2, 10.55))} dB, then ${f1(r(10.8, 11.4))} dB`);
+  const d = bandDiff(t.bands(12, 12.6), t.bands(13.8, 14.4)); check('FREEZE holds the timbre still', d < 0.5 && Math.abs(r(13.8, 14.4)) < 1.5, f1(d) + ' dB of change');
+  const s = speak(t, 16, 21.5); check('PULSE sends one wavefront: silence, a swell, silence', s > 0.5 && s < 3 && db(t.peak(16, 19)) > -45 && t.rms(21, 21.9) < 0.03 * t.rms(16 + s, 16 + s + 0.3), `heard after ${f1(s)} s at ${f1(db(t.peak(16, 19)))} dBFS`);
 });
 section(8, 'Output', ['loud', 'steady'], () => {
   const l = T.loud; P.forEach((p, i) => { const x = db(l.peak(0.1 + i * 3.8, Math.min(23, 0.1 + (i + 1) * 3.8))); check(`${p} at full volume, 8 notes, Space, Drone (never above -1 dBFS)`, x <= -1 && x > -40, f1(x) + ' dBFS'); });

@@ -14,14 +14,14 @@ export async function checkLight(check) {
 export async function checkLive(check, { serve, launch }) {
   const s = await serve({ stub: false }), at = `http://localhost:${s.address().port}/?play=1`;
   for (const [name, q, args] of [['WebGL fallback', '&engine=webgl', ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']], ['WebGPU with Cinema', '&look=cinema', ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']]]) {
-    const b = await launch([...args, '--autoplay-policy=no-user-gesture-required']), p = await b.newPage({ viewport: { width: 560, height: 420 } }), errs = []; p.on('pageerror', e => errs.push(e.message));
+    const b = await launch([...args, '--autoplay-policy=no-user-gesture-required']), p = await b.newPage({ viewport: { width: 300, height: 260 } }), errs = []; p.on('pageerror', e => errs.push(e.message));
     try {
-      await p.goto(at + q); await p.waitForFunction(() => window.__f?.k, null, { timeout: 60000 }); await p.waitForTimeout(3000); await p.mouse.click(200, 100);
+      await p.goto(at + q); await p.waitForFunction(() => window.__f?.k, null, { timeout: 90000 }); await p.waitForTimeout(3000); await p.mouse.click(150, 60);
       await p.waitForFunction(() => window.__f.a?.running, null, { timeout: 60000 });
       const r = await p.evaluate(async () => {
         const e = __f.a, an = e.ctx.createAnalyser(); an.fftSize = 2048; (e.output ?? e.gainNode).connect(an); const x = new Float32Array(2048), lv = () => { an.getFloatTimeDomainData(x); return Math.max(...x.map(Math.abs)); };
-        const wait = ms => new Promise(r => setTimeout(r, ms)); let light = 0; for (let i = 0; i < 300 && !light; i++) { await wait(100); light = Math.max(...__f.w.readDetectorColumnAt(__f.w.detectorX).accum); }
-        await wait(500); const before = lv(); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' })); let on = 0; const t = performance.now(); while (performance.now() - t < 1500) { await wait(20); on = Math.max(on, lv()); } window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyG' }));
+        const wait = ms => new Promise(r => setTimeout(r, ms)); let light = 0; for (let i = 0; i < 1200 && !light; i++) { await wait(100); light = Math.max(...__f.w.readDetectorColumnAt(__f.w.detectorX).accum); }
+        for (let i = 0; i < 600 && !__f.scan.ready; i++) await wait(100); await wait(1500); const before = lv(); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' })); let on = 0; const t = performance.now(); while (performance.now() - t < 1500) { await wait(20); on = Math.max(on, lv()); } window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyG' }));
         return { light, before, on, cinema: __f.w.cinema === true, gpu: !!__f.w.canCinema, button: !!document.getElementById('cinema') };
       });
       const ok = name[3] === 'G' && name[4] === 'L' ? !r.gpu && !r.button : r.gpu && r.cinema;

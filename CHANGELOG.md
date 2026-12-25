@@ -6,6 +6,13 @@
 - **WebGPU engine** (vgpu), used automatically where available; WebGL 2 stays as the fallback (`?engine=webgl` forces it)
 - **Cinema** view: the wave field as a lit 3D scene with 17 effects, each switchable. The flat view stays the default; Draw always uses it
 - Stereo: left and right voices now hear the light (they were reading positions where the detector records nothing)
+- **It plays in tune.** A note is the speed at which the light is scanned, so pitch no longer follows the window size. Eight voices, note-off, sustain pedal, velocity
+- **Keys sound at once.** The lamp stays on and keys open the sound of the light on the detector. Space (and PULSE) sends a brighter wavefront that is heard when it lands, on the last note played
+- Release, Reverb, Filter, Sens, Aperture, Path Δ and Brush do what they show, from launch and after every preset change. Width is dimmed where it has no effect. An LFO switched off returns to the knob
+- Scale snaps every note to C pentatonic; Drone holds a low C and G
+- A dense reverb replaces the four echoes, and a limiter keeps the output below -1 dBFS
+- Removed the "sub" oscillator that followed loudness. The scanned light is the only sound source
+- Voices run in an AudioWorklet
 - The simulation runs at the same speed on 60 Hz and 120 Hz displays
 - On WebGPU, reading the detector no longer stalls the picture
 - Chooser / `?play=1` now initializes after a late `import('./main.js')` (DOMContentLoaded had already fired, so the field stayed blank)
