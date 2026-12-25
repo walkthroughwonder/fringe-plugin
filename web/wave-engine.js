@@ -17,6 +17,7 @@ export class WaveEngine {
     this.height = 0;
     this.time = 0;
     this.simTime = 0; // simulation-internal clock (fixed timestep)
+    this._owed = 0;   // substeps still to run
     this.speedMultiplier = 0.9;
 
     // Source
@@ -27,6 +28,8 @@ export class WaveEngine {
     
     // Detector
     this.detectorX = 0.92; // UV x-position — near right edge of screen
+    this.tapL = 0.84; // left voice listens here
+    this.tapR = 0.88; // right voice listens here
     this.detectorSensitivity = 1.0; // multiplier from UI slider
     
     // LFO
@@ -173,6 +176,7 @@ export class WaveEngine {
       // Detector
       uniform float u_detectorX;   // UV x-position of detector screen
       uniform float u_detectorSens; // sensitivity multiplier
+      uniform vec2 u_taps;          // UV x of the left and right listening planes
       
       in vec2 v_uv;
       out vec4 o_next;
@@ -255,7 +259,10 @@ export class WaveEngine {
         float accum = prevAccum;
         
         float detDist = abs(v_uv.x - u_detectorX);
-        float detAccumMask = smoothstep(0.005, 0.0, detDist);
+        // Also record two planes just in front of it: the left and right voices.
+        // They are not absorbing, so the wave is stronger there: level them with the centre.
+        float tapDist = min(abs(v_uv.x - u_taps.x), abs(v_uv.x - u_taps.y));
+        float detAccumMask = smoothstep(0.005, 0.0, detDist) + 0.15 * smoothstep(0.005, 0.0, tapDist);
         
         // Detector sensitivity: speed × sensitivity slider × base gain
         float detGain = u_speedMult * u_detectorSens * 20.0;
@@ -691,9 +698,12 @@ export class WaveEngine {
     const sourceMode = this.sourceType === 'point' ? 1 : 0;
     const continuous = this.continuousSource ? 1 : 0;
     
-    // Multiple substeps for faster wave propagation
+    // 720 substeps per second of real time (12 per frame at 60 Hz), whatever the refresh rate
     const substeps = 12;
-    for (let sub = 0; sub < substeps; sub++) {
+    this._owed = Math.min(this._owed + Math.max(0, dt) * 60 * substeps, 3 * substeps);
+    const due = Math.floor(this._owed + 1e-6);
+    this._owed = Math.max(0, this._owed - due);
+    for (let sub = 0; sub < due; sub++) {
       this.simTime += simDt / substeps;
       const subTime = this.simTime;
       
@@ -734,6 +744,7 @@ export class WaveEngine {
       gl.uniform1i(gl.getUniformLocation(this.waveProgram, 'u_speed'), 2);
       gl.uniform1f(gl.getUniformLocation(this.waveProgram, 'u_detectorX'), this.detectorX);
       gl.uniform1f(gl.getUniformLocation(this.waveProgram, 'u_detectorSens'), this.detectorSensitivity);
+      gl.uniform2f(gl.getUniformLocation(this.waveProgram, 'u_taps'), this.tapL, this.tapR);
       
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       

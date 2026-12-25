@@ -888,6 +888,7 @@ export class UIOverlay {
 
   // ─── 1D detector intensity graph (right of detector) ───
   _drawDetectorGraph(ctx, w, h) {
+    if (this.cinema) return; // the graph lines up with the flat view only
     const hasAccum = this.detectorData && this.detectorData.length > 0;
     const hasInstant = this.detectorInstant && this.detectorInstant.length > 0;
     if (!hasAccum && !hasInstant) return;

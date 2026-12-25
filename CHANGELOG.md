@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Web instrument
+- **WebGPU engine** (vgpu), used automatically where available; WebGL 2 stays as the fallback (`?engine=webgl` forces it)
+- **Cinema** view: the wave field as a lit 3D scene with 17 effects, each switchable. The flat view stays the default; Draw always uses it
+- Stereo: left and right voices now hear the light (they were reading positions where the detector records nothing)
+- The simulation runs at the same speed on 60 Hz and 120 Hz displays
+- On WebGPU, reading the detector no longer stalls the picture
 - Chooser / `?play=1` now initializes after a late `import('./main.js')` (DOMContentLoaded had already fired, so the field stayed blank)
 - “Play in browser” is a real `?play=1` link if click JS never binds
 - Instrument column fits a 1280×800 viewport so knob labels stay on-screen

@@ -232,6 +232,16 @@ html, body {
 }
 #fringe-switch.is-visible { display: block; }
 #fringe-switch:hover { color: #c9a84c; border-color: rgba(201, 168, 76, 0.55); }
+
+#cinema { position: absolute; top: 52px; right: 14px; z-index: 20; display: flex; flex-direction: column; align-items: flex-end; }
+#cinema button { min-height: 32px; padding: 0 8px; border: 0; background: none; color: rgba(228, 216, 184, 0.45); font: 400 11px 'JetBrains Mono', monospace; cursor: pointer; text-shadow: 0 0 6px #000; }
+#cinema button:hover, #cinema button[aria-pressed=true] { color: #e4d8b8; }
+#cinema button:focus-visible { outline: 1px solid #c9a84c; }
+#cinema button:disabled { opacity: 0.4; cursor: default; }
+#cinema [hidden] { display: none; }
+#cinema-list { display: grid; grid-auto-flow: column; grid-template-rows: repeat(9, auto); justify-items: end; }
+#cinema-list button { min-height: 24px; }
+#cinema-list button[aria-pressed=false] { text-decoration: line-through; }
 </style>
 </head>
 <body>
@@ -247,7 +257,7 @@ html, body {
       <a class="gate-card" id="pick-web" href="?play=1">
         <div class="gate-card-kicker">Instant</div>
         <h2>Play in browser</h2>
-        <p>Full WebGL wave field in your browser. MIDI, QWERTY, draw mode, scale &amp; drone — no install.</p>
+        <p>Full GPU wave field in your browser. MIDI, QWERTY, draw mode, scale &amp; drone — no install.</p>
         <div class="gate-card-meta">Web · free · works offline after load</div>
         <div class="gate-card-cta">Launch instrument →</div>
       </a>
@@ -277,6 +287,10 @@ html, body {
   <div id="wave-wrap">
     <canvas id="wave-canvas"></canvas>
     <canvas id="ui-canvas"></canvas>
+    <div id="cinema">
+      <div><button id="cinema-more" type="button" aria-expanded="false" aria-controls="cinema-list" hidden>Effects</button><button id="cinema-toggle" type="button" aria-pressed="false">Cinema</button></div>
+      <div id="cinema-list" hidden></div>
+    </div>
   </div>
   <canvas id="preset-canvas"></canvas>
   <canvas id="knob-canvas"></canvas>

@@ -1,11 +1,13 @@
 // Main orchestration — wave optics instrument
 // All UI via Pretext Canvas2D overlay — zero DOM controls
-import { WaveEngine } from './wave-engine.js';
+import { createWaveEngine } from './wave-engine-gpu.js';
+import { initCinema } from './cinema-ui.js';
 import { UIOverlay } from './ui-overlay.js';
 import { AudioEngine } from './audio-engine.js';
 import { KnobPanel } from './knob-panel.js';
 
 let waveEngine;
+let cinema;
 let uiOverlay;
 let knobPanel;
 let audioEngine;
@@ -152,7 +154,7 @@ const PRESETS = {
   }
 };
 
-function init() {
+async function init() {
   const waveCanvas = document.getElementById('wave-canvas');
   const uiCanvas = document.getElementById('ui-canvas');
 
@@ -161,7 +163,7 @@ function init() {
   uiCanvas.style.width = '100%';
   uiCanvas.style.height = '100%';
 
-  waveEngine = new WaveEngine(waveCanvas);
+  waveEngine = await createWaveEngine(waveCanvas);
   // When the engine internally resizes (DPR/layout change), its speed texture
   // is wiped — rebuild optics so walls don't silently disappear.
   waveEngine.onResize = () => buildSpeedMap();
@@ -360,6 +362,9 @@ function init() {
   // Drawing mode
   initDrawMode();
 
+  // Cinema look (WebGPU only). Drawing needs the flat view to aim, so it turns off there.
+  cinema = initCinema(waveEngine, uiOverlay);
+
   // Hide controls until user clicks to begin
   document.getElementById('preset-canvas').style.display = 'none';
   document.getElementById('knob-canvas').style.display = 'none';
@@ -398,6 +403,7 @@ function uiLoop(now) {
 function applyPreset(name) {
   const preset = PRESETS[name];
   if (!preset) return;
+  cinema?.allow(name !== 'draw');
 
   waveEngine.sourceX = preset.sourceX;
   waveEngine.sourceFreq = preset.freq;
@@ -575,16 +581,16 @@ function loop(now) {
       waveEngine.step(dt);
     }
     
-    // Read 3 detector columns for stereo: L (0.88), C (0.92), R (0.96)
+    // Read 3 columns for stereo: two planes just before the detector, and the detector
     frameCount++;
     if (frameCount % 3 === 0) {
       try {
-        const detC = waveEngine.readDetectorColumnAt(0.92);
+        const detC = waveEngine.readDetectorColumnAt(waveEngine.detectorX);
         uiOverlay.detectorData = detC.accum;
         uiOverlay.detectorInstant = detC.instant;
         if (audioEngine) {
-          const detL = waveEngine.readDetectorColumnAt(0.88);
-          const detR = waveEngine.readDetectorColumnAt(0.96);
+          const detL = waveEngine.readDetectorColumnAt(waveEngine.tapL);
+          const detR = waveEngine.readDetectorColumnAt(waveEngine.tapR);
           audioEngine.updateDetectorVoice(0, detL.instant); // left
           audioEngine.updateDetectorVoice(1, detC.instant); // center
           audioEngine.updateDetectorVoice(2, detR.instant); // right
@@ -780,7 +786,7 @@ if (document.readyState === 'loading') {
 
 window.addEventListener('resize', () => {
   // Rebuild even during bgPreview — the engine's internal resize can wipe walls.
-  setTimeout(() => buildSpeedMap(), 100);
+  setTimeout(() => { if (waveEngine) buildSpeedMap(); }, 100);
 });
 
 // Spacebar gate: hold to emit, release to fade
