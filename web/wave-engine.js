@@ -856,7 +856,7 @@ export class WaveEngine {
       accum[i] = pixels[i * 4 + 1];   // green: accumulated
       instant[i] = pixels[i * 4 + 2]; // blue: instantaneous
     }
-    return { accum, instant };
+    return { accum, instant, at: this.time };
   }
 
   _destroyBuffers() {

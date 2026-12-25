@@ -21,14 +21,14 @@ class GPUWaveEngine {
     // Same call as the WebGL engine, but it never waits for the GPU: it returns the
     // newest column that has arrived and asks for the next one.
     core.readDetectorColumnAt = uvX => {
-      const h = core.height, x = Math.floor(uvX * core.width), epoch = core._epoch;
+      const h = core.height, x = Math.floor(uvX * core.width), epoch = core._epoch, at = core.time;
       if (!asked.get(uvX)) {
         asked.set(uvX, true);
         core.curr.color.readFloats({ mipLevel: 0, region: { origin: [x, 0, 0], size: [1, h, 1] } }).then(px => {
           if (epoch !== core._epoch) return;
           const accum = new Float32Array(h), instant = new Float32Array(h);
           for (let i = 0; i < h; i++) { accum[i] = px[i * 4 + 1]; instant[i] = px[i * 4 + 2]; }
-          columns.set(uvX, { epoch, accum, instant });
+          columns.set(uvX, { epoch, accum, instant, at });
         }).catch(() => {}).finally(() => asked.set(uvX, false));
       }
       const c = columns.get(uvX);
