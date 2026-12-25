@@ -1,0 +1,10 @@
+{
+  "name": "fringe-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:audio": "node test/audio.mjs",
+    "test": "node bootstrap.test.mjs && npm --prefix gpu test && npm run test:audio"
+  },
+  "devDependencies": { "playwright-core": "^1.56.0" }
+}
