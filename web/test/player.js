@@ -37,7 +37,7 @@
     touch: e => { for (const id of e.touch) { const n = __f.k.knobs.find(n => n.id === id), v = n.value; act.knob({ knob: id, to: v > (n.min + n.max) / 2 ? n.min : n.max }); act.knob({ knob: id, to: v }); } },
     lfo: e => Object.assign(__f.k.lfos[e.lfo], e.set),
     stroke: e => { const c = document.getElementById('ui-canvas'), w = c.clientWidth, h = c.clientHeight; e.stroke.forEach(([x, y], i) => mouse(c, i ? 'mousemove' : 'mousedown', x * w, y * h)); mouse(c, 'mouseup', 0, 0); },
-    read: e => { const sp = window.__light.speed; let sum = 0; for (let i = 0; i < sp.length; i++) sum += (1 - sp[i]) * (1 + i % 97); (window.__reads ??= {})[e.read] = JSON.parse(JSON.stringify(Object.fromEntries(__f.k.knobs.map(k => [k.id, { value: k.value, min: k.min, max: k.max, label: k.label, off: !!k.disabled }])))); window.__reads[e.read].optics = sum; },
+    read: e => { const sp = window.__light.speed; let sum = 0; for (let i = 0; i < sp.length; i++) sum += (1 - sp[i]) * (1 + i % 97); (window.__reads ??= {})[e.read] = JSON.parse(JSON.stringify(Object.fromEntries(__f.k.knobs.map(k => [k.id, { value: k.value, min: k.min, max: k.max, label: k.label, off: !!k.disabled }])))); Object.assign(window.__reads[e.read], { optics: sum, freqNow: window.__light.sourceFreq }); },
   };
   window.__play = async (events, title = 2) => {
     const { fps, sr, secs } = window.__cfg, dt = 1000 / fps;
