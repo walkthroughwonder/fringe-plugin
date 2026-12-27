@@ -28,7 +28,8 @@ class Fringe extends AudioWorkletProcessor {
   do(m) {
     switch (m.type) {
       case 'on': return this.on(m);
-      case 'off': for (const v of this.v) { if (v.id === m.id) v.gate = false; if (v.next?.id === m.id) v.next.gone = true; } return;
+      case 'off': for (const v of this.v) { if (v.id === m.id && v.gate) { v.gate = false; v.short = v.env < 1; } // however short the tap, the attack is completed
+        if (v.next?.id === m.id) v.next.gone = true; } return;
       case 'allOff': for (const v of this.v) { v.gate = false; if (v.next) v.next.gone = true; } return;
       case 'tables': if (!this.a) { this.a = this.b = m.data; this.x = 1; } else this.wait = m.data; return;
       case 'waveNote': this.wave.want = m.note; return;
