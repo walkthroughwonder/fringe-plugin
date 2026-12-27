@@ -268,6 +268,8 @@ export class KnobPanel {
   }
 
   draw() {
+    // The panel may have been hidden when the window last changed size
+    if (this.canvas.clientWidth !== this.w || this.canvas.clientHeight !== this.h) this._resize();
     const ctx = this.ctx;
     const dpr = this.dpr;
 

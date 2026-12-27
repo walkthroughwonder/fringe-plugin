@@ -42,7 +42,7 @@ const VEL = [30, 45, 64, 80, 100, 127];
 TAKES.play = { secs: 20.5, ev: [dry(0.05), ...key('KeyG', 1, 1.6), ...key('KeyG', 2.4, 3.4), ...key('KeyG', 4.4, 4.5), ...VEL.flatMap((v, i) => midi(69, v, 5.4 + i * 0.6, 5.6 + i * 0.6)),
   { t: 9.0, knob: 'release', to: 0.05 }, ...key('KeyG', 9.2, 9.6), { t: 10.1, knob: 'release', to: 0.5 }, ...key('KeyG', 10.3, 10.8), { t: 12, knob: 'release', to: 3 }, ...key('KeyG', 12.2, 12.8),
   { t: 17, knob: 'release', to: 0.2 }, ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => midi(60 + i, 100, 17.2 + i * 0.02, i === 3 ? 18.6 : 19.9))] };
-const TAPS = Array.from({ length: 36 }, (_, i) => ({ t: 1 + i * 0.1337, k: ['KeyA', 'KeyD', 'KeyG', 'KeyH', 'KeyW'][i % 5], len: 0.004 + (i % 6) * 0.003 }));
+const TAPS = Array.from({ length: 36 }, (_, i) => ({ t: 1 + i * 0.1337, k: ['KeyA', 'KeyD', 'KeyG', 'KeyH', 'KeyW'][i % 5], len: (i % 6) * 0.0038 }));
 for (const fps of [60, 120]) TAKES['taps-' + fps] = { fps, secs: 6.2, ev: [dry(0.05), { t: 0.1, knob: 'release', to: 0.05 }, ...TAPS.flatMap(x => key(x.k, x.t, x.t + x.len))] };
 TAKES['space'] = { secs: 12, ev: [dry(0.05), ...key('Space', 1, 7)] };
 TAKES['space-keys'] = { secs: 12, ev: [dry(0.05), { t: 0.1, knob: 'release', to: 0.05 }, ...key('Space', 1, 7), ...key('KeyG', 4, 4.1), ...key('KeyH', 4.3, 4.4), ...key('KeyG', 4.6, 4.7)] };
@@ -133,7 +133,7 @@ section(4, 'Playing', ['play', 'taps-60', 'taps-120', 'space', 'space-keys'], ()
   const s = T.space, k = T['space-keys'], b0 = s.rms(5.6, 6.9), b1 = k.rms(5.6, 6.9);
   check('held Space sounds', db(b0) > -50, f1(db(b0)) + ' dBFS'); check('  and still does after three keys (within 1.5 dB)', db(b0) > -50 && Math.abs(db(b1 / b0)) < 1.5, f1(db(b1)) + ' dBFS');
   const sp = speak(s, at(s, 0), at(s, 0) + 5.5); check('  as a wavefront that travels first (over 0.5 s)', sp > 0.5 && sp < 5, f1(sp * 1000) + ' ms'); check('  and fades once released', db(s.rms(11, 11.9) / b0) < -30, f1(db(s.rms(11, 11.9) / b0)) + ' dB');
-  for (const r of [60, 120]) { const x = T['taps-' + r], pk = x.peak(0.9, 6.2); let n = 0; TAPS.forEach((_, i) => { const a = at(x, i), hit = x.peak(a, a + 0.045), before = x.peak(a - 0.02, a); if (pk > 1e-4 && hit > 0.1 * pk && hit > 3 * before) n++; }); check(`4 to 19 ms taps heard at ${r} Hz`, n === TAPS.length, `${n} of ${TAPS.length}`); }
+  for (const r of [60, 120]) { const x = T['taps-' + r], pk = x.peak(0.9, 6.2); let n = 0; TAPS.forEach((_, i) => { const a = at(x, i), hit = x.peak(a, a + 0.045), before = x.peak(a - 0.02, a); if (pk > 1e-4 && hit > 0.1 * pk && hit > 3 * before) n++; }); check(`0 to 19 ms taps heard at ${r} Hz`, n === TAPS.length, `${n} of ${TAPS.length}`); }
 });
 section(5, 'Release (60 dB in the time on the knob, within 20%)', ['play'], () => {
   const t = T.play; [[0.05, 9, 9.6, 9.2], [0.5, 10, 10.8, 10.3], [3, 11, 12.8, 12.2]].forEach(([T60, i, off, on]) => {
@@ -175,6 +175,6 @@ section(8, 'Output', ['loud', 'steady'], () => {
 if (!only) {
   console.log('\nAlso'); item = 'also';
   const errs = Object.entries(T).flatMap(([n, t]) => t?.errors?.length ? [n + ': ' + t.errors[0]] : []); check('no page errors in any take', !errs.length, errs.length ? errs.slice(0, 3).join('; ') : 'none');
-  const { checkLight, checkLive } = await import('./also.mjs'); await checkLight(check); await checkLive(check, { serve, launch });
+  const { checkLight, checkLive, checkLayout } = await import('./also.mjs'); await checkLight(check); await checkLive(check, { serve, launch }); await checkLayout(check, { serve, launch });
 }
 const bad = res.filter(r => !r.ok).length; console.log(`\n${res.length - bad} passed, ${bad} failed`); fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(res, null, 1)); process.exitCode = bad ? 1 : 0;

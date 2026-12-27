@@ -31,3 +31,18 @@ export async function checkLive(check, { serve, launch }) {
   }
   s.close();
 }
+
+// Every knob and button must be on screen, also after the window changes size behind the title screen.
+export async function checkLayout(check, { serve, launch }) {
+  const s = await serve(), b = await launch();
+  for (const [w, h] of [[1280, 720], [700, 540], [420, 700]]) {
+    const p = await b.newPage({ viewport: { width: w + 90, height: h } });
+    await p.addInitScript('window.__cfg={W:160,H:100}');
+    await p.goto(`http://localhost:${s.address().port}/?play=1`); await p.waitForFunction(() => window.__f?.k && document.getElementById('knob-canvas').style.display === 'none');
+    await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(300); await p.mouse.click(w / 2, 60); await p.waitForTimeout(700);
+    const r = await p.evaluate(() => { const c = document.getElementById('knob-canvas'), W = innerWidth, hits = __f.u.hitRegions.filter(h => !h.id.startsWith('__')); return { ink: c.width > 0 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v), knobs: __f.k.knobPositions.filter(k => k.x < 15 || k.x > W - 15).length, off: hits.filter(h => h.x < 0 || h.x + h.w > W || h.y < 0 || h.y + h.h > document.getElementById('preset-canvas').clientHeight).map(h => h.id), n: hits.length }; });
+    check(`${w} x ${h}: all knobs and buttons are visible`, r.ink && !r.knobs && !r.off.length && r.n === 18, // 6 presets, 8 controls, 4 scenes
+      r.ink ? (r.off.length ? 'cut off: ' + r.off.join(', ') : `${r.n} buttons, ${r.knobs} knobs off screen`) : 'no knobs drawn'); await p.close();
+  }
+  await b.close(); s.close();
+}

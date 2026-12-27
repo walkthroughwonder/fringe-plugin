@@ -13,6 +13,7 @@
 - A dense reverb replaces the four echoes, and a limiter keeps the output below -1 dBFS
 - Removed the "sub" oscillator that followed loudness. The scanned light is the only sound source
 - Voices run in an AudioWorklet
+- Knobs no longer disappear when the window changes size behind the title screen, and the buttons take two rows when one does not fit
 - The simulation runs at the same speed on 60 Hz and 120 Hz displays
 - On WebGPU, reading the detector no longer stalls the picture
 - Chooser / `?play=1` now initializes after a late `import('./main.js')` (DOMContentLoaded had already fired, so the field stayed blank)
