@@ -5,10 +5,12 @@ on:
   push:
     paths:
       - 'web/**'
+      - 'src/core/**'
       - '.github/workflows/web.yml'
   pull_request:
     paths:
       - 'web/**'
+      - 'src/core/**'
       - '.github/workflows/web.yml'
   workflow_dispatch:
 
@@ -22,3 +24,5 @@ jobs:
           node-version: '22'
       - name: Bootstrap guards
         run: node web/bootstrap.test.mjs
+      - name: Wave step
+        run: node web/wave-step.test.mjs

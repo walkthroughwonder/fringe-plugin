@@ -82,8 +82,7 @@ void FdtdSimulator::substep()
             if (c2 > kC2Max)
                 c2 = kC2Max;
 
-            float next = 2.0f * c - p + c2 * (up + down + left + right - 4.0f * c);
-            next *= kDamp;
+            float next = c + (c - p) * kDamp + c2 * (up + down + left + right - 4.0f * c) - kRestore * c;
 
             // Sponge top/bottom
             const float uvY = (static_cast<float> (y) + 0.5f) / static_cast<float> (h_);
