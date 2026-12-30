@@ -4,8 +4,39 @@
 FringeAudioProcessor::FringeAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "PARAMS", createParameterLayout())
+      apvts (*this, nullptr, "PARAMS", createParameterLayout()),
+      values_ (apvts)
 {
+}
+
+FringeAudioProcessor::ParamValues::ParamValues (juce::AudioProcessorValueTreeState& state)
+{
+    auto find = [&state] (const juce::String& id) {
+        auto* v = state.getRawParameterValue (id);
+        jassert (v != nullptr);
+        return v;
+    };
+    volume = find ("volume");
+    speed = find ("speed");
+    freq = find ("freq");
+    slit = find ("slit");
+    slitW = find ("slitW");
+    sens = find ("sens");
+    filter = find ("filter");
+    reverb = find ("reverb");
+    release = find ("release");
+    preset = find ("preset");
+    midiMode = find ("midiMode");
+    scaleMode = find ("scaleMode");
+    droneMode = find ("droneMode");
+    gate = find ("gate");
+    sourceX = find ("sourceX");
+    detectorX = find ("detectorX");
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto n = "lfo" + juce::String (i + 1);
+        lfos[static_cast<size_t> (i)] = { find (n + "Rate"), find (n + "Depth"), find (n + "Target") };
+    }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout FringeAudioProcessor::createParameterLayout()
@@ -110,35 +141,28 @@ bool FringeAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
 void FringeAudioProcessor::pushParamsToEngine()
 {
     fringe::EngineParams p;
-    auto load = [this] (const juce::String& id, float def) -> float {
-        if (auto* v = apvts.getRawParameterValue (id))
-            return v->load();
-        return def;
-    };
+    p.volume = values_.volume->load();
+    p.speed = values_.speed->load();
+    p.freq = values_.freq->load();
+    p.slit = values_.slit->load();
+    p.slitW = values_.slitW->load();
+    p.sensitivity = values_.sens->load();
+    p.filterHz = values_.filter->load();
+    p.reverb = values_.reverb->load();
+    p.release = values_.release->load();
+    p.preset = static_cast<int> (values_.preset->load());
+    p.midiMode = static_cast<int> (values_.midiMode->load());
+    p.scaleMode = values_.scaleMode->load() > 0.5f;
+    p.droneMode = values_.droneMode->load() > 0.5f;
+    p.gate = values_.gate->load() > 0.5f;
+    p.sourceX = values_.sourceX->load();
+    p.detectorX = values_.detectorX->load();
 
-    p.volume = load ("volume", 0.48f);
-    p.speed = load ("speed", 0.72f);
-    p.freq = load ("freq", 28.0f);
-    p.slit = load ("slit", 0.035f);
-    p.slitW = load ("slitW", 0.014f);
-    p.sensitivity = load ("sens", 1.15f);
-    p.filterHz = load ("filter", 1100.0f);
-    p.reverb = load ("reverb", 0.58f);
-    p.release = load ("release", 0.7f);
-    p.preset = static_cast<int> (load ("preset", 0.0f));
-    p.midiMode = static_cast<int> (load ("midiMode", 0.0f));
-    p.scaleMode = load ("scaleMode", 0.0f) > 0.5f;
-    p.droneMode = load ("droneMode", 0.0f) > 0.5f;
-    p.gate = load ("gate", 1.0f) > 0.5f;
-    p.sourceX = load ("sourceX", 0.06f);
-    p.detectorX = load ("detectorX", fringe::kDetC);
-
-    for (int i = 0; i < 3; ++i)
+    for (size_t i = 0; i < p.lfos.size(); ++i)
     {
-        const auto n = juce::String (i + 1);
-        p.lfos[static_cast<size_t> (i)].rate = load ("lfo" + n + "Rate", 0.0f);
-        p.lfos[static_cast<size_t> (i)].depth = load ("lfo" + n + "Depth", 0.0f);
-        p.lfos[static_cast<size_t> (i)].target = static_cast<int> (load ("lfo" + n + "Target", 0.0f));
+        p.lfos[i].rate = values_.lfos[i].rate->load();
+        p.lfos[i].depth = values_.lfos[i].depth->load();
+        p.lfos[i].target = static_cast<int> (values_.lfos[i].target->load());
     }
 
     engine_.setParams (p);
