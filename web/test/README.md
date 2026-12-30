@@ -7,4 +7,4 @@
 - `measure.js` measures pitch, level and spectrum. It knows nothing about how the sound is made.
 - Knobs are judged against a twin performance without the change, because the light itself drifts.
 
-`ONLY=play,space` runs some takes. `npm run listen` renders five clips to `test/out/listen`. Chrome is needed (`CHROME=/path` to choose one).
+`ONLY=play,space` runs some takes. `ONLY=also` runs only the live page checks (WebGL, WebGPU, layout, recovery). `npm run listen` renders five clips to `test/out/listen`. Chrome is needed (`CHROME=/path` to choose one).

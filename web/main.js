@@ -1,6 +1,6 @@
 // Main orchestration — wave optics instrument
 // All UI via Pretext Canvas2D overlay — zero DOM controls
-import { createWaveEngine } from './wave-engine-gpu.js';
+import { createWaveEngine, createWebGLEngine } from './wave-engine-gpu.js';
 import { initCinema } from './cinema-ui.js';
 import { UIOverlay } from './ui-overlay.js';
 import { AudioEngine } from './audio-engine.js';
@@ -216,6 +216,26 @@ const PRESETS = {
   }
 };
 
+// The GPU went away while playing. Carry on with the WebGL engine and the same settings; new light arrives by itself.
+function continueOnWebGL() {
+  console.warn('[Fringe] The WebGPU device was lost, continuing on WebGL 2');
+  const old = waveEngine;
+  waveEngine = createWebGLEngine(old.canvas);
+  for (const k of ['sourceX', 'sourceFreq', 'sourceType', 'continuousSource', 'sourceAmplitude', 'speedMultiplier', 'detectorSensitivity', 'envelopeRelease', 'lfoRate', 'lfoDepth', 'saturation']) waveEngine[k] = old[k];
+  waveEngine.onResize = () => buildSpeedMap();
+  cinema?.remove();
+  cinema = null;
+  catchingUp = false;
+  buildSpeedMap();
+  scan.expect(travelTime() * 2.5);
+}
+
+function showNotice(text) {
+  const el = document.createElement('p');
+  el.id = 'notice'; el.setAttribute('role', 'status'); el.textContent = text;
+  document.getElementById('wave-wrap').append(el);
+}
+
 async function init() {
   const waveCanvas = document.getElementById('wave-canvas');
   const uiCanvas = document.getElementById('ui-canvas');
@@ -229,6 +249,7 @@ async function init() {
   // When the engine internally resizes (DPR/layout change), its speed texture
   // is wiped — rebuild optics so walls don't silently disappear.
   waveEngine.onResize = () => buildSpeedMap();
+  waveEngine.lost?.then(continueOnWebGL);
 
   // Knob panel below wave field
   const knobCanvas = document.getElementById('knob-canvas');
@@ -270,13 +291,18 @@ async function init() {
       // The light from the title screen carries on, so there is something to play straight away.
       lamp = true;
       setLamp();
-      // Start audio engine (requires user gesture)
-      const engine = new AudioEngine();
-      await engine.start();
-      audioEngine = engine;
-      syncKnobs();
-      initMIDI();
       requestAnimationFrame(loop);
+      // Start audio engine (requires user gesture). The picture runs even if it cannot.
+      const engine = new AudioEngine();
+      try {
+        await engine.start();
+        audioEngine = engine;
+        initMIDI();
+      } catch (e) {
+        console.warn('[Fringe] Audio could not start:', e);
+        showNotice('Sound could not start. Fringe needs a current browser and an https:// address.');
+      }
+      syncKnobs();
     },
     onPreset: (id) => {
       if (id === currentPreset) return; // clicking active preset is a no-op (preserves drawing)
@@ -344,7 +370,7 @@ async function init() {
       // Restore drawing if in draw mode
       if (currentPreset === 'draw' && savedDraw) {
         drawSpeedMap = savedDraw;
-        waveEngine.updateSpeedMap(drawSpeedMap);
+        buildSpeedMap();
       }
       // Restore knob settings
       waveEngine.speedMultiplier = speed;
@@ -450,12 +476,12 @@ async function init() {
 
 function bgPreviewLoop(now) {
   if (!bgPreview) return;
+  requestAnimationFrame(bgPreviewLoop); // first, so that one bad frame does not stop the rest
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
   waveEngine.step(dt);
   hurryFirstLight(dt);
   scanLight(now);
-  requestAnimationFrame(bgPreviewLoop);
 }
 
 // Until light first reaches the detector there is nothing to play. Run the simulation ahead while the
@@ -466,7 +492,7 @@ function hurryFirstLight(dt) {
   hurry = dt > 0.03 ? Math.max(0, hurry - 1) : Math.min(5, hurry + 0.5);
   for (let i = 0; i < Math.floor(hurry); i++) {
     if (!waveEngine.skip) waveEngine.step(0.05);
-    else if (i === Math.floor(hurry) - 1) { catchingUp = true; waveEngine.skip(0.05).finally(() => { catchingUp = false; }); }
+    else if (i === Math.floor(hurry) - 1) { catchingUp = true; waveEngine.skip(0.05).catch(() => {}).finally(() => { catchingUp = false; }); }
     else waveEngine.skip(0.05);
   }
 }
@@ -588,9 +614,30 @@ function rebuildLens(ior) {
   opticsElements = [{ type: 'lens', cx: 0.20, cy: 0.5, radius: 0.12, ior }];
 }
 
+// Fit a freehand drawing to a new field size. Thin walls survive: a cell is wall if any part of it was.
+function resizeDrawing(map, w0, h0, w, h) {
+  const out = new Float32Array(w * h).fill(1);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor(y * h0 / h), y1 = Math.max(y0 + 1, Math.floor((y + 1) * h0 / h));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor(x * w0 / w), x1 = Math.max(x0 + 1, Math.floor((x + 1) * w0 / w));
+      for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) if (map[j * w0 + i] < out[y * w + x]) out[y * w + x] = map[j * w0 + i];
+    }
+  }
+  return out;
+}
+
 function buildSpeedMap() {
   const w = waveEngine.width;
   const h = waveEngine.height;
+  if (drawSpeedMap) { // freehand walls are the optics
+    if (drawSize[0] !== w || drawSize[1] !== h) {
+      drawSpeedMap = resizeDrawing(drawSpeedMap, ...drawSize, w, h);
+      drawSize = [w, h];
+    }
+    waveEngine.updateSpeedMap(drawSpeedMap);
+    return;
+  }
   const data = new Float32Array(w * h);
   data.fill(1.0);
 
@@ -671,6 +718,7 @@ function buildSpeedMap() {
 
 function loop(now) {
   if (!running) return;
+  requestAnimationFrame(loop); // first, so that one bad frame does not stop the rest
 
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
@@ -690,12 +738,12 @@ function loop(now) {
   const pc = document.getElementById('preset-canvas');
   if (pc) uiOverlay.drawPresetBar(pc);
   knobPanel.draw();
-  requestAnimationFrame(loop);
 }
 
 // Drawing state
 let drawingActive = false;
 let drawSpeedMap = null;
+let drawSize = [0, 0]; // field size that drawSpeedMap was made for
 let lastDrawX = -1, lastDrawY = -1;
 let eraserMode = false;
 
@@ -723,6 +771,7 @@ function initDrawMode() {
     if (!drawSpeedMap) {
       drawSpeedMap = new Float32Array(waveEngine.width * waveEngine.height);
       drawSpeedMap.fill(1.0);
+      drawSize = [waveEngine.width, waveEngine.height];
     }
     const brushKnob = knobPanel.knobs.find(k => k.id === 'slit'); // labelled Brush in this preset
     const brushSize = brushKnob ? brushKnob.value : 0.006;

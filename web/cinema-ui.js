@@ -3,7 +3,7 @@ import { EFFECTS, ALL } from './gpu/core.js';
 
 export function initCinema(engine, overlay) {
   const root = document.getElementById('cinema');
-  if (!engine.canCinema) { root.remove(); return { allow() {} }; }
+  if (!engine.canCinema) { root.remove(); return { allow() {}, remove() {} }; }
   const toggle = root.querySelector('#cinema-toggle'), more = root.querySelector('#cinema-more'), list = root.querySelector('#cinema-list');
   let wanted = new URLSearchParams(location.search).get('look') === 'cinema', allowed = true;
   try { wanted ||= localStorage.getItem('fringe-look') === 'cinema'; } catch (e) {}
@@ -33,5 +33,8 @@ export function initCinema(engine, overlay) {
     engine.look = [e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1];
   });
   show();
-  return { allow(ok) { allowed = ok; toggle.disabled = !ok; show(); } };
+  return {
+    allow(ok) { allowed = ok; toggle.disabled = !ok; show(); },
+    remove() { root.remove(); overlay.cinema = false; },
+  };
 }

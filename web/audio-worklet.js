@@ -37,8 +37,8 @@ class Fringe extends AudioWorkletProcessor {
     }
   }
   on(m) {
-    let v = this.v.find(v => v.id === m.id && v.env > 0) ?? this.v.find(v => v.env === 0 && !v.gate && !v.next);
-    if (!v) { v = [...this.v].sort((p, q) => (p.gate - q.gate) || (p.gate ? p.born - q.born : p.env - q.env))[0]; v.next = m; return; } // steal: fade out first
+    let v = this.v.find(v => v.id === m.id && !v.next && (v.env > 0 || v.gate || v.short)) ?? this.v.find(v => v.env === 0 && !v.gate && !v.short && !v.next);
+    if (!v) { const open = this.v.filter(v => !v.next); v = (open.length ? open : [...this.v]).sort((p, q) => (p.gate - q.gate) || (p.gate ? p.born - q.born : p.env - q.env))[0]; v.next = m; return; } // steal: fade out first
     this.start(v, m);
   }
   start(v, m) {

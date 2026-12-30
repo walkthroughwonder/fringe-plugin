@@ -11,7 +11,9 @@ class GPUWaveEngine {
     const screen = v.surface(gpu, canvas, { dpr: [1, 1.5] });
     core.setSize(...screen.size);
     core.canCinema = true;
+    core.canvas = canvas;
     core.onResize = null;
+    core.lost = gpu.lost; // resolves if the GPU goes away (driver reset, sleep, a crash)
     let columns = new Map(), asked = new Map();
 
     core.step = dt => {
@@ -41,14 +43,19 @@ class GPUWaveEngine {
   }
 }
 
+// A canvas keeps its first context type, so WebGL needs a fresh one.
+export function createWebGLEngine(canvas) {
+  const fresh = canvas.cloneNode(); canvas.replaceWith(fresh);
+  return new WaveEngine(fresh);
+}
+
 export async function createWaveEngine(canvas) {
   const forced = new URLSearchParams(location.search).get('engine');
   if (navigator.gpu && forced !== 'webgl') {
     try { return await GPUWaveEngine.create(canvas); }
     catch (e) {
       console.warn('[Fringe] WebGPU unavailable, using WebGL 2:', e);
-      // A canvas keeps its first context type, so WebGL needs a fresh one.
-      const fresh = canvas.cloneNode(); canvas.replaceWith(fresh); canvas = fresh;
+      return createWebGLEngine(canvas);
     }
   }
   return new WaveEngine(canvas);

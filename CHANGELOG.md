@@ -16,6 +16,9 @@
 - Knobs no longer disappear when the window changes size behind the title screen, and the buttons take two rows when one does not fit
 - The simulation runs at the same speed on 60 Hz and 120 Hz displays
 - On WebGPU, reading the detector no longer stalls the picture
+- If the GPU drops out while playing, the instrument carries on with WebGL 2; if sound cannot start, the picture still runs and says so
+- A freehand drawing survives a change of window size
+- Notes and taps that arrive at the same instant all sound, also when all eight voices are busy
 - Chooser / `?play=1` now initializes after a late `import('./main.js')` (DOMContentLoaded had already fired, so the field stayed blank)
 - “Play in browser” is a real `?play=1` link if click JS never binds
 - Instrument column fits a 1280×800 viewport so knob labels stay on-screen

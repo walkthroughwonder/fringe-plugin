@@ -10,7 +10,8 @@ const only = process.env.ONLY?.split(',');
 const HOOK = `
 window.__f = { get w() { return waveEngine; }, get k() { return knobPanel; }, get a() { return audioEngine; }, get u() { return uiOverlay; }, get scan() { return typeof scan === 'undefined' ? null : scan; } };`;
 const STUB = `import { TestLight } from './test/light.js';
-export async function createWaveEngine() { return window.__light = new TestLight(window.__cfg.W, window.__cfg.H); }`;
+export async function createWaveEngine() { return window.__light = new TestLight(window.__cfg.W, window.__cfg.H); }
+export const createWebGLEngine = createWaveEngine;`;
 const PRETEXT = 'export const prepare = t => t; export const layout = () => ({ height: 14 });';
 const types = { '.js': 'text/javascript', '.html': 'text/html' };
 export function serve({ stub = true } = {}) {
@@ -44,6 +45,8 @@ TAKES.play = { secs: 20.5, ev: [dry(0.05), ...key('KeyG', 1, 1.6), ...key('KeyG'
   { t: 17, knob: 'release', to: 0.2 }, ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => midi(60 + i, 100, 17.2 + i * 0.02, i === 3 ? 18.6 : 19.9))] };
 const TAPS = Array.from({ length: 36 }, (_, i) => ({ t: 1 + i * 0.1337, k: ['KeyA', 'KeyD', 'KeyG', 'KeyH', 'KeyW'][i % 5], len: (i % 6) * 0.0038 }));
 for (const fps of [60, 120]) TAKES['taps-' + fps] = { fps, secs: 6.2, ev: [dry(0.05), { t: 0.1, knob: 'release', to: 0.05 }, ...TAPS.flatMap(x => key(x.k, x.t, x.t + x.len))] };
+// Eight notes are held, then two more arrive together. Later, two keys are tapped within the same audio block.
+TAKES.steal = { secs: 5, ev: [dry(0.05), { t: 0.1, knob: 'release', to: 0.2 }, ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => midi(48 + i, 1, 1 + i * 0.02, 2.4)), ...midi(74, 100, 1.5, 2.4), ...midi(81, 100, 1.5, 2.4), ...key('KeyA', 4, 4), ...key('KeyH', 4, 4)] };
 TAKES['space'] = { secs: 12, ev: [dry(0.05), ...key('Space', 1, 7)] };
 TAKES['space-keys'] = { secs: 12, ev: [dry(0.05), { t: 0.1, knob: 'release', to: 0.05 }, ...key('Space', 1, 7), ...key('KeyG', 4, 4.1), ...key('KeyH', 4.3, 4.4), ...key('KeyG', 4.6, 4.7)] };
 const OFFSCALE = [61, 63, 66, 68, 70];
@@ -135,6 +138,10 @@ section(4, 'Playing', ['play', 'taps-60', 'taps-120', 'space', 'space-keys'], ()
   const sp = speak(s, at(s, 0), at(s, 0) + 5.5); check('  as a wavefront that travels first (over 0.5 s)', sp > 0.5 && sp < 5, f1(sp * 1000) + ' ms'); check('  and fades once released', db(s.rms(11, 11.9) / b0) < -30, f1(db(s.rms(11, 11.9) / b0)) + ' dB');
   for (const r of [60, 120]) { const x = T['taps-' + r], pk = x.peak(0.9, 6.2); let n = 0; TAPS.forEach((_, i) => { const a = at(x, i), hit = x.peak(a, a + 0.045), before = x.peak(a - 0.02, a); if (pk > 1e-4 && hit > 0.1 * pk && hit > 3 * before) n++; }); check(`0 to 19 ms taps heard at ${r} Hz`, n === TAPS.length, `${n} of ${TAPS.length}`); }
 });
+section('4b', 'Notes that arrive together', ['steal'], () => {
+  const t = T.steal, a = at(t, 8), lv = [74, 81].map(n => db(t.tone(hz(n), a + 0.1, a + 0.8))); check('two new notes over eight held ones both sound', Math.abs(lv[0] - lv[1]) < 12 && Math.min(...lv) > -60, lv.map(f1).join(' ') + ' dB');
+  const b = at(t, 10), tp = [60, 72].map(n => db(t.tone(hz(n), b, b + 0.1))), quiet = db(t.rms(b - 0.1, b - 0.01)); check('two taps in the same instant both sound', Math.min(...tp) > -60 && quiet < -60, tp.map(f1).join(' ') + ' dB');
+});
 section(5, 'Release (60 dB in the time on the knob, within 20%)', ['play'], () => {
   const t = T.play; [[0.05, 9, 9.6, 9.2], [0.5, 10, 10.8, 10.3], [3, 11, 12.8, 12.2]].forEach(([T60, i, off, on]) => {
     const r = at(t, i) + off - on, win = 4 / 440, ref = t.rms(r - 0.1, r - 0.002); let e = Infinity;
@@ -172,9 +179,9 @@ section(8, 'Output', ['loud', 'steady'], () => {
   const t = T.steady; P.forEach((p, i) => { const a = at(t, i), w = 8 / hz(60); let lo = Infinity, hi = 0; for (let x = a + 0.4; x < a + 2.05; x += 0.005) { const r = t.rms(x, x + w); lo = Math.min(lo, r); hi = Math.max(hi, r); } const f = db(hi / lo); check(`${p}: held-note flutter (under 1 dB)`, f < 1 && hi > 1e-3, f1(f) + ' dB'); });
   const a = at(t, 0), L = t.ch(0, a + 0.4, a + 2), R = t.ch(1, a + 0.4, a + 2); let lr = 0, ll = 0, rr = 0; for (let i = 0; i < L.length; i++) { lr += L[i] * R[i]; ll += L[i] ** 2; rr += R[i] ** 2; } const c = lr / Math.sqrt(ll * rr); check('left/right correlation on Double Slit (below 0.8)', c < 0.8, c.toFixed(2));
 });
-if (!only) {
+if (!only || only.includes('also')) { // ONLY=also runs just this part
   console.log('\nAlso'); item = 'also';
   const errs = Object.entries(T).flatMap(([n, t]) => t?.errors?.length ? [n + ': ' + t.errors[0]] : []); check('no page errors in any take', !errs.length, errs.length ? errs.slice(0, 3).join('; ') : 'none');
-  const { checkLight, checkLive, checkLayout } = await import('./also.mjs'); await checkLight(check); await checkLive(check, { serve, launch }); await checkLayout(check, { serve, launch });
+  const { checkLight, checkLive, checkLayout, checkRecovery } = await import('./also.mjs'); await checkLight(check); await checkLive(check, { serve, launch }); await checkLayout(check, { serve, launch }); await checkRecovery(check, { serve, launch });
 }
 const bad = res.filter(r => !r.ok).length; console.log(`\n${res.length - bad} passed, ${bad} failed`); fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(res, null, 1)); process.exitCode = bad ? 1 : 0;

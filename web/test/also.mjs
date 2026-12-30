@@ -13,7 +13,7 @@ export async function checkLight(check) {
 }
 export async function checkLive(check, { serve, launch }) {
   const s = await serve({ stub: false }), at = `http://localhost:${s.address().port}/?play=1`;
-  for (const [name, q, args] of [['WebGL fallback', '&engine=webgl', ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']], ['WebGPU with Cinema', '&look=cinema', ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']]]) {
+  for (const [name, q, args] of [['WebGL fallback', '&engine=webgl', ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']], ['WebGPU with Cinema', '&look=cinema', ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']]]) {
     const b = await launch([...args, '--autoplay-policy=no-user-gesture-required']), p = await b.newPage({ viewport: { width: 300, height: 260 } }), errs = []; p.on('pageerror', e => errs.push(e.message));
     try {
       await p.goto(at + q); await p.waitForFunction(() => window.__f?.k, null, { timeout: 90000 }); await p.waitForTimeout(3000); await p.mouse.click(150, 60);
@@ -45,4 +45,35 @@ export async function checkLayout(check, { serve, launch }) {
       r.ink ? (r.off.length ? 'cut off: ' + r.off.join(', ') : `${r.n} buttons, ${r.knobs} knobs off screen`) : 'no knobs drawn'); await p.close();
   }
   await b.close(); s.close();
+}
+
+// Things that go wrong around the instrument must not stop it.
+export async function checkRecovery(check, { serve, launch }) {
+  const s = await serve({ stub: false }), b = await launch(['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), url = `http://localhost:${s.address().port}/?play=1&engine=webgl`;
+  const open = async init => { const p = await b.newPage({ viewport: { width: 300, height: 260 } }); if (init) await p.addInitScript(init); await p.goto(url); await p.waitForFunction(() => window.__f?.k, null, { timeout: 60000 }); await p.mouse.click(150, 60); return p; };
+  try { // no AudioWorklet, as on a page served without HTTPS
+    const p = await open("Object.defineProperty(BaseAudioContext.prototype, 'audioWorklet', { get: () => undefined })"); await p.waitForTimeout(500);
+    const [t0, t1] = await p.evaluate(async () => { const a = __f.w.time; await new Promise(r => setTimeout(r, 1500)); return [a, __f.w.time]; });
+    check('without audio the picture still runs', t1 > t0, `${(t1 - t0).toFixed(2)} s of light in 1.5 s`); await p.close();
+  } catch (e) { check('without audio the picture still runs', false, e.message.split('\n')[0]); }
+  try {
+    const p = await open(); await p.waitForFunction(() => window.__f.a?.running, null, { timeout: 60000 });
+    const walls = await p.evaluate(async () => {
+      const e = __f.w, up = e.updateSpeedMap.bind(e); let last; e.updateSpeedMap = m => { last = m; up(m); };
+      __f.u.callbacks.onPreset('draw'); const c = document.getElementById('ui-canvas'), m = (t, x, y) => { const r = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent(t, { clientX: r.left + x * r.width, clientY: r.top + y * r.height, bubbles: true })); };
+      m('mousedown', 0.4, 0.3); m('mousemove', 0.4, 0.7); m('mouseup', 0, 0); window.__last = () => ({ share: last ? last.reduce((n, v) => n + (v === 0), 0) / last.length : 0, fits: last?.length === e.width * e.height }); return window.__last();
+    });
+    await p.setViewportSize({ width: 420, height: 330 }); await p.waitForTimeout(1500); const after = await p.evaluate(() => window.__last());
+    check('a drawing survives a change of window size', walls.share > 0 && after.fits && after.share > walls.share * 0.4, `walls cover ${(walls.share * 100).toFixed(2)}% then ${(after.share * 100).toFixed(2)}%`);
+  } catch (e) { check('a drawing survives a change of window size', false, e.message.split('\n')[0]); }
+  await b.close();
+  const g = await launch(['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required']);
+  try { // the GPU goes away while playing
+    const p = await g.newPage({ viewport: { width: 300, height: 260 } }); await p.goto(url.replace('&engine=webgl', '&look=cinema')); await p.waitForFunction(() => window.__f?.k, null, { timeout: 60000 }); await p.mouse.click(150, 60); await p.waitForFunction(() => window.__f.a?.running, null, { timeout: 60000 });
+    const was = await p.evaluate(() => { const w = !!__f.w.canCinema; __f.w.gpu.gpu.destroy(); return w; });
+    await p.waitForFunction(() => !__f.w.canCinema && Math.max(...__f.w.readDetectorColumnAt(__f.w.detectorX).accum) > 0 && __f.scan.ready, null, { timeout: 60000 }); await p.waitForTimeout(1500);
+    const lv = await p.evaluate(async () => { const e = __f.a, an = e.ctx.createAnalyser(); e.output.connect(an); const x = new Float32Array(2048); an.fftSize = 2048; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' })); let on = 0; for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 25)); an.getFloatTimeDomainData(x); on = Math.max(on, ...x.map(Math.abs)); } return on; });
+    check('if the GPU is lost, WebGL takes over and keys still sound', was && lv > 0.01, `level ${lv.toFixed(3)}`);
+  } catch (e) { check('if the GPU is lost, WebGL takes over and keys still sound', false, e.message.split('\n')[0]); }
+  await g.close(); s.close();
 }
