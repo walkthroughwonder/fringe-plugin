@@ -5,6 +5,11 @@
 ### Sound
 - Low notes reach the detector. The damping scaled the whole field instead of its motion, which stopped waves below source frequency 16 from travelling, and the lowest notes sit at 15. The cutoff is now 12, on purpose: it drains the constant offset each note-on leaves (web and plugin)
 
+### Stability
+- The audio callback no longer waits on the editor or allocates memory, and editor actions no longer change the sound engine while it is rendering
+- Two Fringe instances in one project no longer disturb each other's slit
+- Headless engine test in `tests/`, run under ThreadSanitizer in CI
+
 ### Web instrument
 - Chooser / `?play=1` now initializes after a late `import('./main.js')` (DOMContentLoaded had already fired, so the field stayed blank)
 - “Play in browser” is a real `?play=1` link if click JS never binds

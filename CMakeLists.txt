@@ -19,7 +19,7 @@ if(APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS")
 endif()
 
-option(FRINGE_BUILD_TESTS "Build unit tests" OFF)
+option(FRINGE_BUILD_TESTS "Build the headless engine tests (tests/ also builds on its own)" OFF)
 option(FRINGE_BUILD_CLAP "Build CLAP via clap-juce-extensions" ON)
 option(FRINGE_FORCE_AU "Require AU format on macOS (needs full Xcode)" OFF)
 option(FRINGE_COPY_PLUGIN_AFTER_BUILD "Install plugins to user dirs after build" ON)
@@ -154,6 +154,11 @@ else()
 endif()
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX "Source" FILES ${FRINGE_SOURCES})
+
+if(FRINGE_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
 
 # Print summary
 message(STATUS "Fringe ${PROJECT_VERSION} formats: ${FRINGE_FORMATS}")
