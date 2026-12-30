@@ -6,12 +6,21 @@ namespace fringe
 void FringeEngine::prepare (double sampleRate, int /*maxBlock*/)
 {
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
-    sim_.prepare (kDefaultW, kDefaultH);
+    {   // The host may prepare while the editor is open and painting: paintAt reads
+        // the grid size and writes both layers under this lock.
+        std::lock_guard<std::mutex> lock (mapMutex_);
+        sim_.prepare (kDefaultW, kDefaultH);
+        const auto cells = static_cast<size_t> (sim_.width() * sim_.height());
+        speedScratch_.assign (cells, 1.0f);
+        drawLayer_.assign (cells, 1.0f);
+        hasDraw_ = false;
+    }
     const int n = sim_.width() * sim_.height();
-    speedScratch_.assign (static_cast<size_t> (n), 1.0f);
-    drawLayer_.assign (static_cast<size_t> (n), 1.0f);
     colScratch_.assign (static_cast<size_t> (sim_.height()), 0.0f);
-    hasDraw_ = false;
+
+    // Keys pressed while audio was stopped must not sound when it starts.
+    uiNote_.store (-1, std::memory_order_relaxed);
+    uiWavefront_.store (0, std::memory_order_relaxed);
 
     {   // [9b] preallocate so process() never allocates or frees
         std::lock_guard<std::mutex> lock (snapMutex_);
@@ -186,6 +195,10 @@ void FringeEngine::paintAt (float uvX, float uvY, float brushUv, bool erase)
         return;
 
     std::lock_guard<std::mutex> lock (mapMutex_);
+    // Check again under the lock: if the audio thread left Draw and cleared the layer in
+    // between, a late stroke would survive and block the rebuild on the next visit to Draw.
+    if (! isDrawPreset())
+        return;
     if (drawLayer_.size() != static_cast<size_t> (sim_.width() * sim_.height()))
         drawLayer_.assign (static_cast<size_t> (sim_.width() * sim_.height()), 1.0f);
 
