@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Sound
+- Low notes reach the detector. The damping scaled the whole field instead of its motion, which stopped waves below source frequency 16 from travelling, and the lowest notes sit at 15. The cutoff is now 12, on purpose: it drains the constant offset each note-on leaves (web and plugin)
+
 ### Web instrument
 - Chooser / `?play=1` now initializes after a late `import('./main.js')` (DOMContentLoaded had already fired, so the field stayed blank)
 - “Play in browser” is a real `?play=1` link if click JS never binds
