@@ -17,7 +17,12 @@ inline constexpr int kDefaultH = 112;
 
 inline constexpr double kSimDt = 1.0 / 60.0;
 inline constexpr int kSubstepsPerBody = 12;
-inline constexpr float kDamp = 0.9995f;
+inline constexpr float kDamp = 0.9995f; // ring-down: scales the motion (curr - prev), not the field itself
+// A weak pull back to rest. Waves below kCutoffFreq cannot travel, so it stays under the lowest note (15).
+// It is there to drain the constant offset that every note-on leaves in the field.
+inline constexpr float kCutoffFreq = 12.0f; // same unit as the source frequency
+inline constexpr float kCutoffPerStep = static_cast<float> (kCutoffFreq * kSimDt / kSubstepsPerBody);
+inline constexpr float kRestore = kCutoffPerStep * kCutoffPerStep;
 inline constexpr float kC2Scale = 0.24f;
 inline constexpr float kC2Max = 0.49f;
 

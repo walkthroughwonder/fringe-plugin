@@ -8,6 +8,8 @@ void DetectorVoice::prepare (double sampleRate)
     sampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
     bufA_.clear();
     bufB_.clear();
+    bufA_.reserve (kMaxH); // pushColumn runs in the audio callback and must not allocate
+    bufB_.reserve (kMaxH);
     activeA_ = true;
     crossfade_ = 1.0f;
     readPos_ = 0.0;

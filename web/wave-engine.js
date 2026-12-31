@@ -148,7 +148,7 @@ export class WaveEngine {
   }
 
   // ---- WAVE UPDATE SHADER ----
-  // Standard FDTD: u[t+1] = 2*u[t] - u[t-1] + c^2 * laplacian(u[t])
+  // Standard FDTD: u[t+1] = 2*u[t] - u[t-1] + c^2 * laplacian(u[t]), damped (see DAMP and RESTORE)
   // Two textures: u_curr (current frame), u_prev (previous frame)
   // Speed map: u_speed (0 = wall, 1 = vacuum)
   // Output: next amplitude
@@ -201,10 +201,13 @@ export class WaveEngine {
         
         // Standard FDTD 2nd order
         float laplacian = up + down + left + right - 4.0 * curr;
-        float next = 2.0 * curr - prev + c2 * laplacian;
-        
-        // Interior damping
-        next *= 0.9995;
+        // DAMP is the ring-down: it scales the motion (curr - prev), not the field itself.
+        // RESTORE is a weak pull back to rest: waves below source frequency 12 cannot travel, so it
+        // stays under the lowest note (15). It drains the constant offset every note-on leaves behind.
+        // Keep both in step with kDamp and kCutoffFreq in src/core/FringeTypes.h.
+        const float DAMP = 0.9995;
+        const float RESTORE = (12.0 / 720.0) * (12.0 / 720.0); // 720 substeps per second
+        float next = curr + (curr - prev) * DAMP + c2 * laplacian - RESTORE * curr;
         
         // Absorbing boundary — sponge at top/bottom only
         // Left: source is near edge, no sponge. Right: detector handles it.

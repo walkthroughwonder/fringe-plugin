@@ -1,0 +1,35 @@
+# Headless engine tests: one audio thread against one editor thread (no JUCE)
+name: Engine
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/core/**'
+      - 'tests/**'
+      - '.github/workflows/engine.yml'
+  pull_request:
+    paths:
+      - 'src/core/**'
+      - 'tests/**'
+      - '.github/workflows/engine.yml'
+  workflow_dispatch:
+
+jobs:
+  threads:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        tsan: ['OFF', 'ON']
+    name: Engine threads (ThreadSanitizer ${{ matrix.tsan }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        env:
+          CXX: clang++
+        run: |
+          cmake -S tests -B build-tests -DFRINGE_TSAN=${{ matrix.tsan }}
+          cmake --build build-tests -j
+      - name: Test
+        run: ctest --test-dir build-tests --output-on-failure

@@ -41,7 +41,19 @@ private:
     void pushParamsToEngine();
     void handleMidi (juce::MidiBuffer& midi);
 
+    /** Looked up once: finding a parameter by name builds a juce::String, which allocates. */
+    struct ParamValues
+    {
+        explicit ParamValues (juce::AudioProcessorValueTreeState&);
+        using Value = std::atomic<float>*;
+        Value volume, speed, freq, slit, slitW, sens, filter, reverb, release, preset,
+              midiMode, scaleMode, droneMode, gate, sourceX, detectorX;
+        struct Lfo { Value rate, depth, target; };
+        std::array<Lfo, 3> lfos;
+    };
+
     juce::AudioProcessorValueTreeState apvts;
+    const ParamValues values_; // after apvts
     fringe::FringeEngine engine_;
     int currentProgram_ = 0;
 
