@@ -218,7 +218,7 @@ netlify.toml
 
 - Renoise: **instrument** slot, not FX; editor needs focus for Space/QWERTY
 - Hosts cache old plugin state — re-insert after update
-- Local Intel Mac without full Xcode: no AU; CI macos-14 builds AU + universal
+- Local Intel Mac without full Xcode: no AU; CI macos-15 builds AU + universal
 - CI codesign **requires** `APPLE_CERTIFICATE_BASE64` (.p12), not just identity string
 - Portfolio Netlify may 404 new paths until a manual `--prod` deploy
 - Do not commit `.p12` / `.p8` / passwords

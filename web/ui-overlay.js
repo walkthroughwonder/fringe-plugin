@@ -61,12 +61,12 @@ export class UIOverlay {
       'preset-diffraction': 'Diffraction grating',
       'preset-draw': 'Draw barriers freehand',
       'preset-mach-zehnder': 'Mach-Zehnder interferometer',
-      'stopStart': 'Toggle wave source on/off',
-      'pulse': 'Fire a single 10ms wavefront',
-      'scale': 'Quantize resonance to pentatonic scale',
-      'drone': 'Lock to harmonic series (f, 2f, 3f, 4f)',
-      'playPause': 'Freeze/unfreeze entire simulation',
-      'freeze': 'Freeze sim — audio keeps playing the pattern',
+      'stopStart': 'Lamp on/off: the sound goes when the last light has passed',
+      'pulse': 'Send one short wavefront, heard when it lands',
+      'scale': 'Snap every note to C pentatonic',
+      'drone': 'Hold a low C and G under your playing',
+      'playPause': 'Pause light and sound',
+      'freeze': 'Hold the light still and keep playing it',
       'reset': 'Clear wave field, keep settings',
       'record': 'Record video + audio as WebM',
       'clearDraw': 'Erase all drawn barriers',
@@ -339,7 +339,8 @@ export class UIOverlay {
       ctx.textBaseline = 'bottom';
       ctx.letterSpacing = '0.3px';
       ctx.fillStyle = 'rgba(212, 201, 168, 0.45)';
-      ctx.fillText(this._tooltipText, this._tooltipX, this._tooltipY);
+      const half = ctx.measureText(this._tooltipText).width / 2 + 8;
+      ctx.fillText(this._tooltipText, Math.max(half, Math.min(w - half, this._tooltipX)), this._tooltipY);
     }
     
     ctx.restore();
@@ -413,7 +414,7 @@ export class UIOverlay {
         if (desc) {
           this._tooltipText = desc;
           this._tooltipX = hit.x + hit.w / 2;
-          this._tooltipY = hit.y - 12;
+          this._tooltipY = this._twoRows ? (hit.y > canvas.clientHeight / 2 ? hit.y + hit.h + 13 : hit.y - 3) : hit.y - 12;
         } else {
           this._tooltipText = null;
         }
@@ -631,7 +632,14 @@ export class UIOverlay {
     const drawBtnsW = showDraw ? 6 + clearW : 0;
     // Layout order: presets [eraser if draw] | stop | pulse | scale | drone | pause | freeze | reset | rec | scene1-4 | [clear if draw]
     const totalW = padX + presetTotalW + eraserInlineW + gap + stopW + 6 + pulseW + 6 + scaleW + 6 + droneW + 6 + playW + 6 + freezeW + 6 + resetW + 6 + recW + 6 + sceneSlotW * 4 + 3 * 3 + drawBtnsW + padX;
-    const trayX = Math.floor((w - totalW) / 2);
+    // Too narrow for one row? Presets above, everything else below.
+    const row1W = presetTotalW + eraserInlineW, row2W = totalW - 2 * padX - row1W - gap;
+    const twoRows = totalW > w;
+    this._twoRows = twoRows;
+    // On a phone, tighten both rows to fit
+    const fit = twoRows ? Math.min(1, (w - 12) / Math.max(row1W, row2W)) : 1;
+    const firstHit = this.hitRegions.length + 1;
+    const trayX = twoRows ? 0 : Math.floor((w - totalW) / 2);
     const trayY = Math.floor((h - trayH) / 2);
 
     // Register tray hit region
@@ -640,19 +648,24 @@ export class UIOverlay {
     ctx.save();
     ctx.globalAlpha = this.trayOpacity;
 
-    // Tray background
-    ctx.fillStyle = PANEL_BG;
-    this._roundRect(ctx, trayX, trayY, totalW, trayH, 8);
-    ctx.fill();
+    if (!twoRows) {
+      // Tray background
+      ctx.fillStyle = PANEL_BG;
+      this._roundRect(ctx, trayX, trayY, totalW, trayH, 8);
+      ctx.fill();
 
-    // Tray border
-    ctx.strokeStyle = BONE_08;
-    ctx.lineWidth = 1;
-    this._roundRect(ctx, trayX, trayY, totalW, trayH, 8);
-    ctx.stroke();
+      // Tray border
+      ctx.strokeStyle = BONE_08;
+      ctx.lineWidth = 1;
+      this._roundRect(ctx, trayX, trayY, totalW, trayH, 8);
+      ctx.stroke();
+    } else {
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(fit, fit);
+    }
 
-    let cx = trayX + padX;
-    const centerY = trayY + trayH / 2;
+    let cx = twoRows ? -row1W / 2 : trayX + padX;
+    let centerY = twoRows ? -14 : trayY + trayH / 2;
 
     // ─── Helper: draw a tray button ───
     const drawBtn = (label, btnW, hitId, hitType, isEngaged, x, color) => {
@@ -737,6 +750,7 @@ export class UIOverlay {
     }
 
     cx += gap;
+    if (twoRows) { cx = -row2W / 2; centerY = 14; }
 
     // ─── Stop/Start button (red=running/stop, green=stopped/start) ───
     const stopColor = this.sourceActive ? [220, 80, 80] : [90, 200, 120];
@@ -809,6 +823,10 @@ export class UIOverlay {
     // ─── Clear (draw mode only; eraser is inline next to DRAW preset) ───
     if (showDraw) {
       drawBtn('CLEAR', clearW, 'clearDraw', 'clearDraw', false, cx);
+    }
+
+    if (twoRows) {
+      for (const r of this.hitRegions.slice(firstHit)) { r.x = w / 2 + r.x * fit; r.y = h / 2 + r.y * fit; r.w *= fit; r.h *= fit; }
     }
 
     ctx.restore();
@@ -888,6 +906,7 @@ export class UIOverlay {
 
   // ─── 1D detector intensity graph (right of detector) ───
   _drawDetectorGraph(ctx, w, h) {
+    if (this.cinema) return; // the graph lines up with the flat view only
     const hasAccum = this.detectorData && this.detectorData.length > 0;
     const hasInstant = this.detectorInstant && this.detectorInstant.length > 0;
     if (!hasAccum && !hasInstant) return;
