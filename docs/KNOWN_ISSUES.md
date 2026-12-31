@@ -6,7 +6,7 @@
 
 ## Platforms
 - **Local Intel Mac without Xcode**: no AU (CLT only); no true universal binary (needs arm64 SDK/toolchain).
-- **CI macos-14**: universal + AU + CLAP when workflow runs successfully.
+- **CI macos-15**: universal + AU + CLAP when workflow runs successfully.
 - **Windows/Linux**: shipped via CI; local packaging supported via `package_release.sh`.
 
 ## CLAP
