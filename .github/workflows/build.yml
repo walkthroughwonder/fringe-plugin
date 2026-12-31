@@ -13,7 +13,7 @@ jobs:
   # macOS universal (arm64 + x86_64) — full Xcode → AU + VST3 + Standalone + CLAP
   # ---------------------------------------------------------------------------
   macos-universal:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
